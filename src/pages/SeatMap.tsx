@@ -1,0 +1,1 @@
+export default function SeatMap() { return <div className="p-6">Halaman ini sedang dibuat...</div> }
