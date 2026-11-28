@@ -1,11 +1,13 @@
 // src/sheets.ts
 import Papa from 'papaparse';
+import type { TrainLayout } from './types';
 
 // GANTI DENGAN LINK CSV KEDUA TAB LO
 const URL_DAFTAR_KA = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRNUX7-N755OVj8Hd-__iOCziD8SgynZGhQovSdT0aCf98TAko_cTUT15yx22qCJQQelmzIPauj-Nlc/pub?gid=0&single=true&output=csv';
 const URL_STASIUN = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRNUX7-N755OVj8Hd-__iOCziD8SgynZGhQovSdT0aCf98TAko_cTUT15yx22qCJQQelmzIPauj-Nlc/pub?gid=1459772046&single=true&output=csv';
 const URL_SENSUS = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRNUX7-N755OVj8Hd-__iOCziD8SgynZGhQovSdT0aCf98TAko_cTUT15yx22qCJQQelmzIPauj-Nlc/pub?gid=758591430&single=true&output=csv';
 const URL_UPDATE_LOG = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRNUX7-N755OVj8Hd-__iOCziD8SgynZGhQovSdT0aCf98TAko_cTUT15yx22qCJQQelmzIPauj-Nlc/pub?gid=440686723&single=true&output=csv';
+const URL_DENAH_KURSI = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRNUX7-N755OVj8Hd-__iOCziD8SgynZGhQovSdT0aCf98TAko_cTUT15yx22qCJQQelmzIPauj-Nlc/pub?gid=627367925&single=true&output=csv';
 
 export interface KeretaData {
   Nama_KA: string;
@@ -110,6 +112,29 @@ export const fetchUpdateLogData = async (): Promise<UpdateLogData[]> => {
         resolve(data.reverse()); 
       },
       error: (error) => reject(error),
+    });
+  });
+};
+
+// FUNGSI BARU: Nembak JSON dari Sheet berdasarkan Nomor KA
+export const fetchDenahByNomor = async (nomorKa: string): Promise<TrainLayout | null> => {
+  return new Promise((resolve, reject) => {
+    Papa.parse(URL_DENAH_KURSI, {
+      download: true, header: true, skipEmptyLines: true,
+      complete: (results) => {
+        const row = (results.data as any[]).find(r => r.Nomor_KA === nomorKa);
+        if (row && row.JSON_Denah) {
+          try {
+            resolve(JSON.parse(row.JSON_Denah));
+          } catch (e) {
+            console.error("Gagal parse JSON", e);
+            resolve(null);
+          }
+        } else {
+          resolve(null); // Kalau KA belum ada di sheet
+        }
+      },
+      error: (err) => reject(err)
     });
   });
 };

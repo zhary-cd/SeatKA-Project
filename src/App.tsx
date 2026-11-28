@@ -19,7 +19,8 @@ function App() {
             <Route path="/" element={<Home />} />
             <Route path="/search" element={<Search />} />
             <Route path="/kategori/:id" element={<DetailKategori />} />
-            <Route path="/seatmap/:id" element={<SeatMap />} />
+            {/* RUTE BARU: Pakai nomorKa */}
+            <Route path="/seatmap/:nomorKa" element={<SeatMap />} />
             <Route path="/sensus" element={<Sensus />} />
             <Route path="/editor" element={<Editor />} />
             <Route path="/about" element={<About />} />
