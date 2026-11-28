@@ -7,8 +7,12 @@ export default {
   theme: {
     extend: {
       colors: {
-        kai: '#F58220', // Warna oranye KAI
-      }
+        kai: '#F58220',
+      },
+      fontFamily: {
+        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+        mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+      },
     },
   },
   plugins: [],

@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Info, ArrowUp, ArrowDown, Map, ChevronLeft, ChevronRight, Navigation, X, CheckCircle2, Clock } from 'lucide-react';
+import { ArrowLeft, Info, ArrowUp, ArrowDown, Map, ChevronLeft, ChevronRight, Navigation, X, CheckCircle2, Clock, Star, Zap, Utensils, Package } from 'lucide-react';
 import { fetchDenahByNomor, fetchSensusData, fetchUpdateLogData } from '../sheets';
 import type { SensusData, UpdateLogData } from '../sheets';
 import type { SeatItem, TrainLayout } from '../types';
+import { getFavorites, isTrainFavorite, toggleTrainFavorite } from '../utils/favorites';
+import type { FavoriteTrain } from '../utils/favorites';
 
 export default function SeatMap() {
   const { nomorKa } = useParams();
@@ -12,6 +14,7 @@ export default function SeatMap() {
   const [loading, setLoading] = useState(true);
   const [activeCarIndex, setActiveCarIndex] = useState(0);
   const [selectedSeat, setSelectedSeat] = useState<SeatItem | null>(null);
+  const [favorites, setFavorites] = useState<FavoriteTrain[]>(() => getFavorites());
 
   const [sensusHistory, setSensusHistory] = useState<SensusData[]>([]);
   const [updateHistory, setUpdateHistory] = useState<UpdateLogData[]>([]);
@@ -65,44 +68,88 @@ export default function SeatMap() {
   const renderTrainsetUI = () => {
     return trainData.trainset.map((ts, idx) => {
       const isSelectable = ts.type === 'Kursi';
-      const isActive = ts.carId === activeCar.id;
-      let content;
+      const isActive = ts.carId === activeCar?.id;
+      let carBox;
 
       if (ts.type === 'Loko') {
-        content = (
-          <div className="relative w-14 h-8 bg-slate-800 flex items-center justify-center shadow-sm" style={{ clipPath: 'polygon(20% 0, 100% 0, 100% 100%, 20% 100%, 0 50%)' }}>
-            <span className="text-[8px] font-bold text-white tracking-widest uppercase ml-2">{ts.name}</span>
+        carBox = (
+          <div
+            className="w-16 h-9 bg-slate-800 flex items-center justify-center shadow-sm"
+            style={{ clipPath: 'polygon(22% 0, 100% 0, 100% 100%, 22% 100%, 0 50%)' }}
+          >
+            <span className="text-[9px] font-bold text-white tracking-wider uppercase ml-2">Loko</span>
+          </div>
+        );
+      } else if (ts.type === 'Pembangkit') {
+        carBox = (
+          <div className="w-16 h-9 rounded-md border-2 border-amber-400 bg-amber-50 text-amber-700 flex flex-col items-center justify-center shadow-xs">
+            <Zap size={14} className="text-amber-600" />
+            <span className="text-[8px] font-bold uppercase tracking-tight leading-none mt-0.5">P</span>
+          </div>
+        );
+      } else if (ts.type === 'Makan') {
+        carBox = (
+          <div className="w-16 h-9 rounded-md border-2 border-emerald-400 bg-emerald-50 text-emerald-700 flex flex-col items-center justify-center shadow-xs">
+            <Utensils size={14} className="text-emerald-600" />
+            <span className="text-[8px] font-bold uppercase tracking-tight leading-none mt-0.5">KM</span>
+          </div>
+        );
+      } else if (ts.type === 'Bagasi') {
+        carBox = (
+          <div className="w-16 h-9 rounded-md border-2 border-sky-400 bg-sky-50 text-sky-700 flex flex-col items-center justify-center shadow-xs">
+            <Package size={14} className="text-sky-600" />
+            <span className="text-[8px] font-bold uppercase tracking-tight leading-none mt-0.5">B</span>
           </div>
         );
       } else {
-        content = (
-          <div 
+        carBox = (
+          <button
+            type="button"
             onClick={() => {
               if (isSelectable && ts.carId) {
                 const carIdx = trainData.cars.findIndex(c => c.id === ts.carId);
                 if (carIdx !== -1) { setActiveCarIndex(carIdx); setSelectedSeat(null); }
               }
             }}
-            className={`relative w-16 h-8 rounded-md border-2 flex items-center justify-center overflow-hidden transition-all ${
-              isSelectable 
-                ? isActive ? 'border-[#F58220] bg-orange-50 cursor-pointer ring-2 ring-orange-200' : 'border-slate-300 bg-white cursor-pointer hover:border-slate-400'
-                : 'border-slate-400 bg-slate-300 cursor-default'
+            className={`w-16 h-9 rounded-md border-2 flex items-center justify-center transition-all ${
+              isActive
+                ? 'border-[#F58220] bg-orange-50 cursor-pointer ring-2 ring-orange-200'
+                : 'border-slate-300 bg-white cursor-pointer hover:border-slate-400'
             }`}
           >
             <div className="flex gap-0.5">
-              <div className={`w-2 h-4 rounded-sm ${isSelectable ? 'bg-slate-200' : 'bg-slate-400'}`}></div>
-              <div className={`w-2.5 h-4 rounded-sm ${isSelectable ? (isActive ? 'bg-[#F58220]' : 'bg-slate-300') : 'bg-slate-400'}`}></div>
-              <div className={`w-2 h-4 rounded-sm ${isSelectable ? 'bg-slate-200' : 'bg-slate-400'}`}></div>
+              <div className="w-2 h-4 rounded-sm bg-slate-200"></div>
+              <div className={`w-2.5 h-4 rounded-sm ${isActive ? 'bg-[#F58220]' : 'bg-slate-300'}`}></div>
+              <div className="w-2 h-4 rounded-sm bg-slate-200"></div>
             </div>
-            <span className={`absolute -bottom-4 text-[8px] font-bold whitespace-nowrap ${isActive ? 'text-[#F58220]' : 'text-slate-500'}`}>{ts.name}</span>
-          </div>
+          </button>
         );
       }
 
+      const labelColor =
+        ts.type === 'Kursi'
+          ? isActive
+            ? 'text-[#F58220]'
+            : 'text-slate-600'
+          : ts.type === 'Pembangkit'
+          ? 'text-amber-700'
+          : ts.type === 'Makan'
+          ? 'text-emerald-700'
+          : ts.type === 'Bagasi'
+          ? 'text-sky-700'
+          : 'text-slate-700';
+
       return (
-        <div key={idx} className="flex items-center shrink-0 mt-2">
-          {content}
-          {idx !== trainData.trainset.length - 1 && <div className="w-2 h-1 bg-slate-400 mx-0.5"></div>}
+        <div key={idx} className="flex items-start shrink-0">
+          <div className="flex flex-col items-center">
+            {carBox}
+            <span className={`mt-1.5 text-[10px] font-bold whitespace-nowrap ${labelColor}`}>
+              {ts.name}
+            </span>
+          </div>
+          {idx !== trainData.trainset.length - 1 && (
+            <div className="w-2.5 h-1 bg-slate-400 mx-0.5 mt-4 rounded-full"></div>
+          )}
         </div>
       );
     });
@@ -111,40 +158,71 @@ export default function SeatMap() {
   return (
     <div className="w-full bg-slate-50 min-h-screen pt-20 md:pt-28 pb-12 px-4 md:px-6">
       <div className="max-w-6xl mx-auto">
-        {/* HEADER & RUTE ... (Sama kayak sebelumnya) */}
-        <div className="mb-6 flex items-start gap-4">
-          <Link to="/search" className="bg-white p-2.5 rounded-lg border border-slate-200 hover:border-slate-800 transition-colors shadow-sm mt-1">
-            <ArrowLeft size={20} className="text-slate-600" />
-          </Link>
-          <div>
-            <h1 className="text-xl md:text-2xl font-extrabold text-slate-900 leading-tight">
-              {trainData.namaKa} <span className="text-slate-400 font-normal">({trainData.nomorKa})</span>
-            </h1>
-            <p className="text-sm font-bold text-slate-600 mt-1">{trainData.relasi}</p>
-            <div className="flex items-center gap-2 mt-1">
-              <span className="text-xs font-bold text-[#F58220] bg-orange-50 px-2 py-0.5 rounded border border-orange-100">{trainData.tipeRangkaian}</span>
+        {/* HEADER & RUTE */}
+        <div className="mb-6 flex items-start justify-between gap-4">
+          <div className="flex items-start gap-4">
+            <Link to="/search" className="bg-white p-2.5 rounded-lg border border-slate-200 hover:border-slate-800 transition-colors shadow-sm mt-1">
+              <ArrowLeft size={20} className="text-slate-600" />
+            </Link>
+            <div>
+              <h1 className="text-xl md:text-2xl font-extrabold text-slate-900 leading-tight">
+                {trainData.namaKa} <span className="text-slate-400 font-normal">({trainData.nomorKa})</span>
+              </h1>
+              <p className="text-sm font-bold text-slate-600 mt-1">{trainData.relasi}</p>
+              <div className="flex items-center gap-2 mt-1">
+                <span className="text-xs font-bold text-[#F58220] bg-orange-50 px-2 py-0.5 rounded border border-orange-100">{trainData.tipeRangkaian}</span>
+              </div>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={() =>
+              setFavorites((prev) =>
+                toggleTrainFavorite(prev, {
+                  nomorKa: trainData.nomorKa,
+                  namaKa: trainData.namaKa,
+                  tipeKursi: trainData.tipeRangkaian,
+                  relasi: trainData.relasi,
+                })
+              )
+            }
+            className={`mt-1 p-2.5 rounded-lg border shadow-sm transition-colors shrink-0 ${
+              isTrainFavorite(favorites, trainData.nomorKa)
+                ? 'bg-orange-50 border-orange-200 text-[#F58220]'
+                : 'bg-white border-slate-200 text-slate-400 hover:border-[#F58220] hover:text-[#F58220]'
+            }`}
+            title={isTrainFavorite(favorites, trainData.nomorKa) ? 'Hapus dari favorit' : 'Simpan ke favorit'}
+            aria-label={isTrainFavorite(favorites, trainData.nomorKa) ? 'Hapus dari favorit' : 'Simpan ke favorit'}
+          >
+            <Star size={20} className={isTrainFavorite(favorites, trainData.nomorKa) ? 'fill-[#F58220]' : ''} />
+          </button>
         </div>
 
         <div className="mb-6 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-hidden">
           <h3 className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-2"><Map size={14} /> Rute Perjalanan</h3>
           <div className="flex overflow-x-auto pb-2 no-scrollbar items-start pt-2">
             {trainData.stations.map((station, idx) => (
-              <div key={idx} className="flex items-center">
-                <div className="flex flex-col items-center min-w-[70px]">
+              <div key={idx} className="flex items-center shrink-0">
+                <div className="flex flex-col items-center min-w-[78px] px-1">
                   <div className="w-3.5 h-3.5 rounded-full bg-slate-800 border-2 border-white ring-1 ring-slate-800 z-10"></div>
-                  <span className="text-[10px] font-bold text-slate-800 mt-2 text-center leading-tight">{station}</span>
+                  <span className="text-[11px] font-bold text-slate-800 mt-2 text-center leading-tight">{station}</span>
                 </div>
-                {idx !== trainData.stations.length - 1 && <div className="w-12 md:w-20 h-0.5 border-t-2 border-dashed border-slate-400 -mt-5"></div>}
+                {idx !== trainData.stations.length - 1 && <div className="w-10 md:w-16 h-0.5 border-t-2 border-dashed border-slate-400 -mt-5"></div>}
               </div>
             ))}
           </div>
         </div>
 
-        <div className="mb-8 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-hidden pb-8">
-          <h3 className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-4 flex items-center gap-2"><Navigation size={14} /> Konfigurasi Rangkaian</h3>
-          <div className="flex gap-1 overflow-x-auto no-scrollbar items-center justify-start md:justify-center">{renderTrainsetUI()}</div>
+        <div className="mb-8 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-hidden">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+            <h3 className="text-xs font-bold text-slate-500 uppercase tracking-widest flex items-center gap-2"><Navigation size={14} /> Konfigurasi Rangkaian</h3>
+            <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-500">
+              <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-xs bg-amber-400 inline-block"></span> Pembangkit</span>
+              <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-xs bg-emerald-400 inline-block"></span> Kereta Makan</span>
+              <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-xs bg-[#F58220] inline-block"></span> Kereta Penumpang</span>
+            </div>
+          </div>
+          <div className="flex gap-1 overflow-x-auto no-scrollbar items-start justify-start md:justify-center pb-1">{renderTrainsetUI()}</div>
         </div>
 
         {/* GRID UTAMA */}

@@ -13,6 +13,7 @@ export interface KeretaData {
   Nama_KA: string;
   Nomor_KA: string;
   Tipe_Kursi: string;
+  Tipe_Rangkaian?: string;
   Kode_Keberangkatan: string;
   Kode_Tujuan: string;
   Rute_Stasiun: string;
@@ -48,25 +49,65 @@ export interface UpdateLogData {
   Keterangan: string;
 }
 
+export const buildStationMap = (stations: StasiunData[]): Record<string, string> => {
+  const map: Record<string, string> = {};
+  stations.forEach((st) => {
+    const kode = st.Kode_Stasiun?.trim().toUpperCase();
+    const nama = st.Nama_Stasiun?.trim();
+    if (kode && nama) {
+      map[kode] = nama;
+    }
+  });
+  return map;
+};
+
+export const resolveStationName = (codeOrName: string, stationMap: Record<string, string>): string => {
+  const trimmed = codeOrName?.trim() || '';
+  if (!trimmed) return '';
+  return stationMap[trimmed.toUpperCase()] || trimmed;
+};
+
+export const resolveRelasi = (relasi: string, stationMap: Record<string, string>): string => {
+  if (!relasi) return '';
+  const parts = relasi.split(/\s*[-–→]\s*/);
+  if (parts.length >= 2) {
+    return parts.map((p) => resolveStationName(p, stationMap)).join(' - ');
+  }
+  return resolveStationName(relasi, stationMap);
+};
+
 export const fetchKeretaData = async (): Promise<KeretaData[]> => {
   return new Promise((resolve, reject) => {
     Papa.parse(URL_DAFTAR_KA, {
       download: true,
       header: true,
       skipEmptyLines: true,
-      complete: (results) => resolve(results.data as KeretaData[]),
+      complete: (results) => {
+        const normalized = (results.data as any[]).map((row) => ({
+          ...row,
+          Tipe_Rangkaian: row.Tipe_Rangkaian || row.Tipe_Kursi || '',
+          Tipe_Kursi: row.Tipe_Kursi || row.Tipe_Rangkaian || '',
+        })) as KeretaData[];
+        resolve(normalized);
+      },
       error: (error) => reject(error),
     });
   });
 };
 
+let cachedStations: StasiunData[] | null = null;
+
 export const fetchStasiunData = async (): Promise<StasiunData[]> => {
+  if (cachedStations) return cachedStations;
   return new Promise((resolve, reject) => {
     Papa.parse(URL_STASIUN, {
       download: true,
       header: true,
       skipEmptyLines: true,
-      complete: (results) => resolve(results.data as StasiunData[]),
+      complete: (results) => {
+        cachedStations = results.data as StasiunData[];
+        resolve(cachedStations);
+      },
       error: (error) => reject(error),
     });
   });
@@ -116,25 +157,43 @@ export const fetchUpdateLogData = async (): Promise<UpdateLogData[]> => {
   });
 };
 
-// FUNGSI BARU: Nembak JSON dari Sheet berdasarkan Nomor KA
+// FUNGSI BARU: Nembak JSON dari Sheet berdasarkan Nomor KA + resolve kode stasiun ke nama lengkap
 export const fetchDenahByNomor = async (nomorKa: string): Promise<TrainLayout | null> => {
-  return new Promise((resolve, reject) => {
-    Papa.parse(URL_DENAH_KURSI, {
-      download: true, header: true, skipEmptyLines: true,
-      complete: (results) => {
-        const row = (results.data as any[]).find(r => r.Nomor_KA === nomorKa);
-        if (row && row.JSON_Denah) {
-          try {
-            resolve(JSON.parse(row.JSON_Denah));
-          } catch (e) {
-            console.error("Gagal parse JSON", e);
+  const [stationsList, denahRaw] = await Promise.all([
+    fetchStasiunData().catch(() => [] as StasiunData[]),
+    new Promise<TrainLayout | null>((resolve, reject) => {
+      Papa.parse(URL_DENAH_KURSI, {
+        download: true, header: true, skipEmptyLines: true,
+        complete: (results) => {
+          const row = (results.data as any[]).find(r => String(r.Nomor_KA).trim() === String(nomorKa).trim());
+          if (row && row.JSON_Denah) {
+            try {
+              resolve(JSON.parse(row.JSON_Denah));
+            } catch (e) {
+              console.error("Gagal parse JSON", e);
+              resolve(null);
+            }
+          } else {
             resolve(null);
           }
-        } else {
-          resolve(null); // Kalau KA belum ada di sheet
-        }
-      },
-      error: (err) => reject(err)
-    });
-  });
+        },
+        error: (err) => reject(err)
+      });
+    }),
+  ]);
+
+  if (!denahRaw) return null;
+
+  const stationMap = buildStationMap(stationsList);
+  const resolvedStations = (denahRaw.stations || []).map((st) => resolveStationName(st, stationMap));
+  const fallbackRelasi =
+    resolvedStations.length >= 2
+      ? `${resolvedStations[0]} - ${resolvedStations[resolvedStations.length - 1]}`
+      : '';
+
+  return {
+    ...denahRaw,
+    relasi: resolveRelasi(denahRaw.relasi, stationMap) || fallbackRelasi,
+    stations: resolvedStations,
+  };
 };

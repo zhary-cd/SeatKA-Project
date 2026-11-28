@@ -1,28 +1,66 @@
-import { useState, useEffect } from 'react';
-import { Star, TrainFront, ChevronRight, Search } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { Star, TrainFront, ChevronRight, Search, Train } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { kategoriKursi } from '../data';
-// Anggap lo masih punya data dummy semuaKereta di data.ts buat ngetes favorit
-import { semuaKereta } from '../data'; 
+import { getFavorites, toggleTrainFavorite } from '../utils/favorites';
+import type { FavoriteTrain } from '../utils/favorites';
+
+interface HeroHeading {
+  top: string;
+  bottom: string;
+}
+
+let lastHeadingIndex = -1;
+
+function getTimeGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour >= 4 && hour < 11) return 'Selamat Pagi!';
+  if (hour >= 11 && hour < 15) return 'Selamat Siang!';
+  if (hour >= 15 && hour < 18) return 'Selamat Sore!';
+  return 'Selamat Malam!';
+}
+
+function pickRandomHeading(): HeroHeading {
+  const headings: HeroHeading[] = [
+    { top: 'Pilih Kursi,', bottom: 'Hindari Hadap Belakang.' },
+    { top: 'Siap Naik Kereta?', bottom: 'Cek Kursimu Dulu.' },
+    { top: 'Mau Kemana', bottom: 'Hari Ini?' },
+    { top: getTimeGreeting(), bottom: 'Yuk Cek Arah Kursi.' },
+    { top: 'Jangan Sampai', bottom: 'Dapat Kursi Tembok.' },
+    { top: 'Cari View Jendela', bottom: 'Terbaik di Gerbong.' },
+    { top: 'Berangkat Lagi?', bottom: 'Pastikan Hadap Depan.' },
+    { top: 'Sudah Checkout Tiket?', bottom: 'Intip Posisi Jendelamu.' },
+    { top: 'Perjalanan Jauh?', bottom: 'Pilih Kursi Paling Nyaman.' },
+    { top: 'Bukan Sekadar Duduk,', bottom: 'Nikmati Pemandangannya.' },
+  ];
+
+  let nextIndex = Math.floor(Math.random() * headings.length);
+  if (headings.length > 1 && nextIndex === lastHeadingIndex) {
+    nextIndex = (nextIndex + 1) % headings.length;
+  }
+  lastHeadingIndex = nextIndex;
+  return headings[nextIndex];
+}
 
 export default function Home() {
-  const [favorites, setFavorites] = useState<string[]>(() => {
-    const saved = localStorage.getItem('seatka_favorites');
-    return saved ? JSON.parse(saved) : [];
-  });
+  const heroHeading = useMemo(() => pickRandomHeading(), []);
+  const [favorites, setFavorites] = useState<FavoriteTrain[]>(() => getFavorites());
 
   useEffect(() => {
-    localStorage.setItem('seatka_favorites', JSON.stringify(favorites));
-  }, [favorites]);
+    const syncFavorites = () => setFavorites(getFavorites());
+    window.addEventListener('storage', syncFavorites);
+    window.addEventListener('focus', syncFavorites);
+    return () => {
+      window.removeEventListener('storage', syncFavorites);
+      window.removeEventListener('focus', syncFavorites);
+    };
+  }, []);
 
-  const toggleFavorite = (id: string, e: React.MouseEvent) => {
+  const handleRemoveFavorite = (train: FavoriteTrain, e: React.MouseEvent) => {
     e.preventDefault();
-    setFavorites((prev) => 
-      prev.includes(id) ? prev.filter(favId => favId !== id) : [...prev, id]
-    );
+    e.stopPropagation();
+    setFavorites((prev) => toggleTrainFavorite(prev, train));
   };
-
-  const keretaFavorit = semuaKereta.filter((ka) => favorites.includes(ka.id));
 
   return (
     <div className="w-full bg-slate-50 min-h-screen">
@@ -44,7 +82,11 @@ export default function Home() {
               <span className="w-2 h-2 rounded-full bg-[#F58220] animate-pulse"></span>
               Database Sensus Kursi
             </div>
-            <h2 className="text-3xl md:text-5xl font-bold text-white mb-4 tracking-tight">Pilih Kursi,<br className="md:hidden" /> Hindari Hadap Belakang.</h2>
+            <h2 className="text-3xl md:text-5xl font-bold text-white mb-4 tracking-tight">
+              {heroHeading.top}
+              <br className="md:hidden" />{' '}
+              {heroHeading.bottom}
+            </h2>
             <p className="text-slate-400 text-sm md:text-base max-w-xl mx-auto mb-8">
               Cek posisi jendela dan arah hadap kursi sebelum kamu beli tiket kereta ekonomi.
             </p>
@@ -59,32 +101,53 @@ export default function Home() {
       {/* KONTEN UTAMA */}
       <div className="max-w-6xl mx-auto px-4 md:px-6 -mt-10 relative z-20 pb-12">
         
-        {/* FITUR FAVORIT (Kembali Hadir) */}
+        {/* FITUR FAVORIT */}
         <div className="bg-white border border-slate-200 rounded-lg p-5 mb-6 shadow-sm">
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-4 uppercase tracking-wider">
             <Star size={16} className="text-[#F58220] fill-[#F58220]" /> KA Favoritmu
           </h3>
-          {keretaFavorit.length === 0 ? (
+          {favorites.length === 0 ? (
             <p className="text-xs text-slate-400 italic">Belum ada KA favorit. Silakan cari KA dan klik ikon bintang.</p>
           ) : (
-            <div className="flex flex-wrap gap-3">
-              {keretaFavorit.map((ka) => (
-                <div key={ka.id} className="flex items-center gap-3 bg-slate-50 border border-slate-200 px-4 py-2 rounded-full">
-                  <span className="font-semibold text-slate-800 text-sm">{ka.nama}</span>
-                  <button onClick={(e) => toggleFavorite(ka.id, e)} className="text-[#F58220] hover:text-slate-400">
-                    <Star size={14} className="fill-[#F58220]" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {favorites.map((ka) => (
+                <Link
+                  key={ka.nomorKa}
+                  to={`/seatmap/${ka.nomorKa}`}
+                  className="flex items-center justify-between gap-3 bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl hover:border-[#F58220] hover:bg-orange-50/40 transition-colors group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="bg-white border border-slate-200 p-2 rounded-lg text-slate-600 group-hover:text-[#F58220] group-hover:border-orange-200 shrink-0 transition-colors">
+                      <Train size={16} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-900 text-sm truncate group-hover:text-[#F58220] transition-colors">{ka.namaKa}</p>
+                      <div className="flex items-center gap-1.5 text-[11px] text-slate-500 mt-0.5 truncate">
+                        <span className="font-mono bg-white border border-slate-200 px-1.5 py-0.2 rounded text-slate-600">KA {ka.nomorKa}</span>
+                        {ka.tipeKursi && <span className="truncate">{ka.tipeKursi}</span>}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => handleRemoveFavorite(ka, e)}
+                    className="p-1.5 rounded-full text-[#F58220] hover:bg-orange-100/70 hover:text-slate-400 transition-colors shrink-0"
+                    title="Hapus dari favorit"
+                    aria-label={`Hapus ${ka.namaKa} dari favorit`}
+                  >
+                    <Star size={16} className="fill-[#F58220]" />
                   </button>
-                </div>
+                </Link>
               ))}
             </div>
           )}
         </div>
 
         {/* EKSPLOR KATEGORI */}
-        <div className="bg-white border border-slate-200 rounded-lg p-6 md:p-8">
-          <div className="flex items-center justify-between mb-6">
-            <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2 uppercase tracking-wider">
-              <TrainFront size={20} className="text-[#F58220]" /> Eksplor Tipe Rangkaian
+        <div className="bg-white border border-slate-200 rounded-lg p-5 md:p-8">
+          <div className="flex items-center justify-between mb-5 md:mb-6">
+            <h3 className="text-sm md:text-lg font-bold text-slate-900 flex items-center gap-2 uppercase tracking-wide md:tracking-wider whitespace-nowrap">
+              <TrainFront className="w-4 h-4 md:w-5 md:h-5 text-[#F58220] shrink-0" /> Eksplor Tipe Rangkaian
             </h3>
           </div>
           
@@ -92,16 +155,14 @@ export default function Home() {
             {kategoriKursi.map((kat) => (
               <Link to={`/kategori/${kat.id}`} key={kat.id} className="bg-white rounded-lg border border-slate-200 overflow-hidden hover:border-[#F58220] transition-colors group flex flex-col relative">
                 <div className="h-48 bg-slate-100 relative overflow-hidden">
-                  <img src={kat.img} alt={kat.nama} className="w-full h-full object-cover" />
+                  <img src={kat.img} alt={kat.nama} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                   <div className="absolute inset-0 bg-gradient-to-t from-slate-900 via-slate-900/40 to-transparent opacity-90"></div>
-                  <div className="absolute bottom-0 left-0 w-full p-4 z-10">
+                  <div className="absolute bottom-0 left-0 w-full p-4 z-10 flex items-center justify-between gap-2">
                     <span className="text-base font-bold text-white leading-tight drop-shadow-sm">{kat.nama}</span>
+                    <span className="w-7 h-7 rounded-full bg-white/15 backdrop-blur-sm border border-white/25 flex items-center justify-center text-white group-hover:bg-[#F58220] group-hover:border-[#F58220] transition-colors shrink-0">
+                      <ChevronRight size={16} />
+                    </span>
                   </div>
-                </div>
-                <div className="p-4 bg-white flex justify-between items-center">
-                  <span className="text-sm text-[#F58220] font-semibold group-hover:underline flex items-center gap-1">
-                    Lihat Denah <ChevronRight size={14} />
-                  </span>
                 </div>
               </Link>
             ))}

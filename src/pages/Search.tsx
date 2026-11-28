@@ -1,19 +1,72 @@
-import { useState, useEffect } from 'react';
-import { ArrowRight, ArrowLeftRight, Train, MapPin, X, Loader2, Search as SearchIcon } from 'lucide-react';
-import { fetchKeretaData, fetchStasiunData } from '../sheets';
+import { useState, useEffect, useMemo } from 'react';
+import { ArrowRight, ArrowLeftRight, Train, MapPin, X, Loader2, Search as SearchIcon, Star } from 'lucide-react';
+import { fetchKeretaData, fetchStasiunData, buildStationMap, resolveStationName } from '../sheets';
 import type { KeretaData, StasiunData } from '../sheets';
 import { Link } from 'react-router-dom';
+import { getFavorites, isTrainFavorite, toggleTrainFavorite } from '../utils/favorites';
+import type { FavoriteTrain } from '../utils/favorites';
+
+const SEARCH_STATE_KEY = 'seatka_search_state';
+
+interface SavedSearchState {
+  stasiunAsal: StasiunData | null;
+  stasiunTujuan: StasiunData | null;
+  showResults: boolean;
+}
+
+const loadSavedSearch = (): SavedSearchState => {
+  try {
+    const raw = sessionStorage.getItem(SEARCH_STATE_KEY);
+    if (!raw) return { stasiunAsal: null, stasiunTujuan: null, showResults: false };
+    const parsed = JSON.parse(raw);
+    return {
+      stasiunAsal: parsed.stasiunAsal ?? null,
+      stasiunTujuan: parsed.stasiunTujuan ?? null,
+      showResults: Boolean(parsed.showResults && parsed.stasiunAsal && parsed.stasiunTujuan),
+    };
+  } catch {
+    return { stasiunAsal: null, stasiunTujuan: null, showResults: false };
+  }
+};
 
 export default function Search() {
+  const initialSearch = useMemo(() => loadSavedSearch(), []);
   const [dataKA, setDataKA] = useState<KeretaData[]>([]);
   const [dataStasiun, setDataStasiun] = useState<StasiunData[]>([]);
   const [loading, setLoading] = useState(true);
-  const [stasiunAsal, setStasiunAsal] = useState<StasiunData | null>(null);
-  const [stasiunTujuan, setStasiunTujuan] = useState<StasiunData | null>(null);
+  const [stasiunAsal, setStasiunAsal] = useState<StasiunData | null>(initialSearch.stasiunAsal);
+  const [stasiunTujuan, setStasiunTujuan] = useState<StasiunData | null>(initialSearch.stasiunTujuan);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalType, setModalType] = useState<'asal' | 'tujuan'>('asal');
   const [searchStasiun, setSearchStasiun] = useState('');
-  const [showResults, setShowResults] = useState(false);
+  const [showResults, setShowResults] = useState(initialSearch.showResults);
+  const [favorites, setFavorites] = useState<FavoriteTrain[]>(() => getFavorites());
+
+  const stationMap = useMemo(() => buildStationMap(dataStasiun), [dataStasiun]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        SEARCH_STATE_KEY,
+        JSON.stringify({ stasiunAsal, stasiunTujuan, showResults })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [stasiunAsal, stasiunTujuan, showResults]);
+
+  const handleToggleFavorite = (ka: KeretaData, relasiAsli: string, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setFavorites((prev) =>
+      toggleTrainFavorite(prev, {
+        nomorKa: ka.Nomor_KA,
+        namaKa: ka.Nama_KA,
+        tipeKursi: ka.Tipe_Rangkaian || ka.Tipe_Kursi,
+        relasi: relasiAsli,
+      })
+    );
+  };
 
   useEffect(() => {
     const getData = async () => {
@@ -99,33 +152,73 @@ export default function Search() {
             <h2 className="font-bold text-slate-800 text-lg mb-3">
               {hasilPencarian.length > 0 ? `Ditemukan ${hasilPencarian.length} Kereta` : 'Tidak ada kereta yang cocok'}
             </h2>
-            {hasilPencarian.map((ka, index) => (
-              <Link 
-                to={`/seatmap/${ka.Nomor_KA}`} // <-- PERHATIKAN INI: LANGSUNG KE NOMOR KA
-                key={index}
-                className="block bg-white border border-slate-200 rounded-xl p-4 hover:border-[#F58220] transition-colors group shadow-sm"
-              >
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                  <div className="flex items-center gap-4">
-                    <div className="bg-slate-100 p-3 rounded-lg text-slate-600 group-hover:bg-orange-50 group-hover:text-[#F58220] transition-colors">
-                      <Train size={24} />
-                    </div>
-                    <div>
-                      <h3 className="font-bold text-slate-900 text-lg">{ka.Nama_KA}</h3>
-                      <div className="flex items-center gap-2 text-xs text-slate-500 mt-1">
-                        <span className="font-mono bg-slate-100 px-2 py-0.5 rounded">KA {ka.Nomor_KA}</span>
-                        <span className="font-medium text-[#F58220]">{ka.Tipe_Kursi}</span>
+            {hasilPencarian.map((ka, index) => {
+              const favorited = isTrainFavorite(favorites, ka.Nomor_KA);
+              const asalAsli = resolveStationName(ka.Kode_Keberangkatan, stationMap);
+              const tujuanAsli = resolveStationName(ka.Kode_Tujuan, stationMap);
+              const relasiAsli = `${asalAsli} - ${tujuanAsli}`;
+              const tipeRangkaian = ka.Tipe_Rangkaian || ka.Tipe_Kursi;
+
+              return (
+                <Link 
+                  to={`/seatmap/${ka.Nomor_KA}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  key={index}
+                  className="block bg-white border border-slate-200 rounded-xl p-4 hover:border-[#F58220] transition-colors group shadow-sm"
+                >
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div className="flex items-start md:items-center justify-between gap-3 flex-1">
+                      <div className="flex items-center gap-4">
+                        <div className="bg-slate-100 p-3 rounded-lg text-slate-600 group-hover:bg-orange-50 group-hover:text-[#F58220] transition-colors shrink-0">
+                          <Train size={24} />
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="font-bold text-slate-900 text-base md:text-lg truncate">{ka.Nama_KA}</h3>
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1">
+                            <span className="font-mono bg-slate-100 px-2 py-0.5 rounded whitespace-nowrap shrink-0">KA {ka.Nomor_KA}</span>
+                            {tipeRangkaian && <span className="font-medium text-[#F58220] whitespace-nowrap">{tipeRangkaian}</span>}
+                          </div>
+                        </div>
                       </div>
+                      <button
+                        type="button"
+                        onClick={(e) => handleToggleFavorite(ka, relasiAsli, e)}
+                        className={`p-2 rounded-full border transition-colors shrink-0 md:hidden ${
+                          favorited
+                            ? 'bg-orange-50 border-orange-200 text-[#F58220]'
+                            : 'bg-slate-50 border-slate-200 text-slate-400 hover:text-[#F58220]'
+                        }`}
+                        title={favorited ? 'Hapus dari favorit' : 'Simpan ke favorit'}
+                        aria-label={favorited ? `Hapus ${ka.Nama_KA} dari favorit` : `Simpan ${ka.Nama_KA} ke favorit`}
+                      >
+                        <Star size={18} className={favorited ? 'fill-[#F58220]' : ''} />
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <div className="flex-1 md:flex-initial bg-slate-50 px-4 py-2 rounded-lg border border-slate-100 flex items-center justify-center md:justify-start gap-3 text-sm font-semibold text-slate-700">
+                        <span>{asalAsli}</span>
+                        <ArrowRight size={14} className="text-slate-400" />
+                        <span>{tujuanAsli}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => handleToggleFavorite(ka, relasiAsli, e)}
+                        className={`hidden md:inline-flex p-2.5 rounded-lg border transition-colors shrink-0 ${
+                          favorited
+                            ? 'bg-orange-50 border-orange-200 text-[#F58220]'
+                            : 'bg-white border-slate-200 text-slate-400 hover:border-[#F58220] hover:text-[#F58220]'
+                        }`}
+                        title={favorited ? 'Hapus dari favorit' : 'Simpan ke favorit'}
+                        aria-label={favorited ? `Hapus ${ka.Nama_KA} dari favorit` : `Simpan ${ka.Nama_KA} ke favorit`}
+                      >
+                        <Star size={18} className={favorited ? 'fill-[#F58220]' : ''} />
+                      </button>
                     </div>
                   </div>
-                  <div className="bg-slate-50 px-4 py-2 rounded-lg border border-slate-100 flex items-center gap-3 text-sm font-semibold text-slate-700">
-                    <span>{stasiunAsal?.Nama_Stasiun}</span>
-                    <ArrowRight size={14} className="text-slate-400" />
-                    <span>{stasiunTujuan?.Nama_Stasiun}</span>
-                  </div>
-                </div>
-              </Link>
-            ))}
+                </Link>
+              );
+            })}
           </div>
         )}
       </div>
@@ -140,7 +233,7 @@ export default function Search() {
             <div className="p-4 border-b border-slate-100">
               <div className="relative">
                 <SearchIcon size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input type="text" placeholder="Cari nama atau kode stasiun..." value={searchStasiun} onChange={(e) => setSearchStasiun(e.target.value)} className="w-full bg-slate-100 border border-slate-200 text-slate-900 text-sm rounded-md focus:ring-[#F58220] focus:border-[#F58220] block p-3 pl-10" autoFocus />
+                <input type="text" placeholder="Cari nama atau kode stasiun..." value={searchStasiun} onChange={(e) => setSearchStasiun(e.target.value)} className="w-full bg-slate-100 border border-slate-200 text-slate-900 text-sm rounded-md focus:ring-[#F58220] focus:border-[#F58220] block p-3 pl-10" />
               </div>
             </div>
             <div className="overflow-y-auto flex-1 p-2">

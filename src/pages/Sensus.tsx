@@ -107,19 +107,19 @@ export default function Sensus() {
       <div className="max-w-5xl mx-auto px-4 md:px-6 -mt-12 relative z-20 pb-24">
         
         {/* TABS NAVIGATION */}
-        <div className="flex justify-center mb-8 overflow-x-auto no-scrollbar">
-          <div className="inline-flex bg-white border border-slate-200 rounded-full p-1.5 shadow-sm">
-            <button onClick={() => setActiveTab('forum')} className={`px-5 py-2.5 text-sm font-bold rounded-full transition-all flex items-center gap-2 whitespace-nowrap ${activeTab === 'forum' ? 'bg-slate-900 text-white shadow-md' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}>
-              <MessageSquare size={16} /> Forum
+        <div className="flex justify-center mb-8">
+          <div className="grid grid-cols-4 gap-1 w-full md:w-auto md:inline-flex bg-white border border-slate-200 rounded-2xl md:rounded-full p-1 md:p-1.5 shadow-sm">
+            <button onClick={() => setActiveTab('forum')} className={`px-1.5 py-2 md:px-5 md:py-2.5 text-[11px] md:text-sm font-bold rounded-xl md:rounded-full transition-all flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 leading-tight ${activeTab === 'forum' ? 'bg-slate-900 text-white shadow-md' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}>
+              <MessageSquare size={16} /> <span>Forum</span>
             </button>
-            <button onClick={() => setActiveTab('update')} className={`px-5 py-2.5 text-sm font-bold rounded-full transition-all flex items-center gap-2 whitespace-nowrap ${activeTab === 'update' ? 'bg-slate-900 text-white shadow-md' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}>
-              <BellRing size={16} /> Update
+            <button onClick={() => setActiveTab('update')} className={`px-1.5 py-2 md:px-5 md:py-2.5 text-[11px] md:text-sm font-bold rounded-xl md:rounded-full transition-all flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 leading-tight ${activeTab === 'update' ? 'bg-slate-900 text-white shadow-md' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}>
+              <BellRing size={16} /> <span>Update</span>
             </button>
-            <button onClick={() => setActiveTab('stats')} className={`px-5 py-2.5 text-sm font-bold rounded-full transition-all flex items-center gap-2 whitespace-nowrap ${activeTab === 'stats' ? 'bg-slate-900 text-white shadow-md' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}>
-              <Trophy size={16} /> Statistik
+            <button onClick={() => setActiveTab('stats')} className={`px-1.5 py-2 md:px-5 md:py-2.5 text-[11px] md:text-sm font-bold rounded-xl md:rounded-full transition-all flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 leading-tight ${activeTab === 'stats' ? 'bg-slate-900 text-white shadow-md' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}>
+              <Trophy size={16} /> <span>Statistik</span>
             </button>
-            <button onClick={() => setActiveTab('pusat')} className={`px-5 py-2.5 text-sm font-bold rounded-full transition-all flex items-center gap-2 whitespace-nowrap ${activeTab === 'pusat' ? 'bg-slate-900 text-white shadow-md' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}>
-              <LayoutGrid size={16} /> Pusat Data
+            <button onClick={() => setActiveTab('pusat')} className={`px-1.5 py-2 md:px-5 md:py-2.5 text-[11px] md:text-sm font-bold rounded-xl md:rounded-full transition-all flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 leading-tight ${activeTab === 'pusat' ? 'bg-slate-900 text-white shadow-md' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}>
+              <LayoutGrid size={16} /> <span className="whitespace-nowrap">Pusat Data</span>
             </button>
           </div>
         </div>
@@ -207,9 +207,11 @@ export default function Sensus() {
                       )}
                       
                       {item.Dokumentasi && (
-                        <a href={item.Dokumentasi} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-xs font-bold text-[#F58220] bg-orange-50 hover:bg-orange-100 px-3 py-2 rounded-lg transition-colors border border-orange-200">
-                          <Camera size={14} /> Lihat Bukti Foto
-                        </a>
+                        <div className="flex justify-center pt-1">
+                          <a href={item.Dokumentasi} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 px-4 py-2 rounded-lg transition-colors shadow-xs">
+                            <Camera size={14} /> Lihat Bukti Foto
+                          </a>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -223,8 +225,8 @@ export default function Sensus() {
         {activeTab === 'update' && (
           <div className="max-w-3xl mx-auto">
             <div className="bg-white border border-slate-200 rounded-2xl p-6 md:p-8">
-              <h2 className="text-xl font-bold text-slate-900 mb-6 flex items-center gap-2">
-                <BellRing className="text-[#F58220]" /> Pembaruan Denah Terbaru
+              <h2 className="text-base sm:text-xl font-bold text-slate-900 mb-6 flex items-center gap-2 whitespace-nowrap">
+                <BellRing className="w-4 h-4 sm:w-5 sm:h-5 text-[#F58220] shrink-0" /> Pembaruan Denah Terbaru
               </h2>
               
               {loadingUpdates ? (
