@@ -14,7 +14,7 @@ import type { SensusData, UpdateLogData } from '../sheets';
 // GANTI LINK SALURAN WHATSAPP DI SINI (atau atur VITE_WA_CHANNEL_URL)
 // =========================================================================
 const URL_WHATSAPP_CHANNEL = (
-  import.meta.env.VITE_WA_CHANNEL_URL || 'https://whatsapp.com/channel/GANTI_LINK_SALURAN_WA'
+  import.meta.env.VITE_WA_CHANNEL_URL || 'https://whatsapp.com/channel/0029Vb9LBQz1yT2BucKfFh3U'
 ).trim();
 
 interface PhotoEvidenceItem {
