@@ -1,0 +1,6 @@
+{
+  "name": "SeatKA",
+  "description": "Aplikasi cek arah hadap kursi dan kondisi jendela kereta api Indonesia berdasarkan prediksi dan validasi sensus komunitas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

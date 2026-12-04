@@ -1,5 +1,5 @@
 export type WindowStatus = 'Full' | 'Partial' | 'Blank';
-export type FacingStatus = 'Depan' | 'Belakang';
+export type FacingStatus = 'Depan' | 'Belakang' | 'Belum Pasti';
 export type TrainsetType = 'Loko' | 'Pembangkit' | 'Kursi' | 'Makan' | 'Bagasi';
 
 export interface SeatItem {
@@ -13,13 +13,14 @@ export interface CarLayout {
   name: string;
   rows: number;
   cols: string[];
+  reverse?: boolean;
   items: Record<string, SeatItem>;
 }
 
 export interface TrainsetItem {
   type: TrainsetType;
   name: string;
-  carId?: string; 
+  carId?: string;
 }
 
 export interface TrainLayout {
@@ -28,6 +29,6 @@ export interface TrainLayout {
   relasi: string;
   stations: string[];
   tipeRangkaian: string;
-  trainset: TrainsetItem[];
+  trainset?: TrainsetItem[];
   cars: CarLayout[];
 }

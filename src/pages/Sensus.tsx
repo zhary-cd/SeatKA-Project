@@ -3,10 +3,57 @@ import {
   Database, Clock, CheckCircle2, XCircle, 
   ExternalLink, Loader2, Train, MessageSquare, 
   LayoutGrid, Award, AtSign, ArrowUp, Trophy, 
-  FileSpreadsheet, BellRing, Camera, CalendarDays
+  FileSpreadsheet, BellRing, Camera, CalendarDays,
+  X, ChevronLeft, ChevronRight, ImageOff, Send,
+  ShieldCheck, ArrowUpRight
 } from 'lucide-react';
 import { fetchSensusData, fetchUpdateLogData } from '../sheets';
 import type { SensusData, UpdateLogData } from '../sheets';
+
+// =========================================================================
+// GANTI LINK SALURAN WHATSAPP DI SINI (atau atur VITE_WA_CHANNEL_URL)
+// =========================================================================
+const URL_WHATSAPP_CHANNEL = (
+  import.meta.env.VITE_WA_CHANNEL_URL || 'https://whatsapp.com/channel/GANTI_LINK_SALURAN_WA'
+).trim();
+
+interface PhotoEvidenceItem {
+  originalUrl: string;
+  previewUrl: string;
+}
+
+interface ActivePhotoModal {
+  title: string;
+  subtitle: string;
+  photos: PhotoEvidenceItem[];
+  index: number;
+}
+
+function extractDriveFileId(url: string): string | null {
+  const trimmed = url.trim();
+  const byPath = trimmed.match(/\/file\/d\/([-\w]{20,})/);
+  if (byPath) return byPath[1];
+  const byParam = trimmed.match(/[?&]id=([-\w]{20,})/);
+  if (byParam) return byParam[1];
+  return null;
+}
+
+function parsePhotoEvidenceList(raw: string): PhotoEvidenceItem[] {
+  const urls = raw
+    .split(/[\s,;\n]+/)
+    .map((u) => u.trim())
+    .filter((u) => /^https?:\/\//i.test(u));
+
+  return urls.map((originalUrl) => {
+    const driveId = extractDriveFileId(originalUrl);
+    return {
+      originalUrl,
+      previewUrl: driveId
+        ? `https://drive.google.com/thumbnail?id=${driveId}&sz=w1600`
+        : originalUrl,
+    };
+  });
+}
 
 export default function Sensus() {
   const [activeTab, setActiveTab] = useState<'forum' | 'update' | 'stats' | 'pusat'>('forum');
@@ -20,6 +67,9 @@ export default function Sensus() {
   const [loadingUpdates, setLoadingUpdates] = useState(true);
 
   const [showScrollButton, setShowScrollButton] = useState(false);
+  const [photoModal, setPhotoModal] = useState<ActivePhotoModal | null>(null);
+  const [photoLoading, setPhotoLoading] = useState(false);
+  const [photoError, setPhotoError] = useState(false);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -60,11 +110,17 @@ export default function Sensus() {
     getUpdateData();
   }, []);
 
-  const totalLaporan = data.length;
-  const totalApproved = data.filter(d => d.Status_Review === 'Disetujui').length;
+  const isRejected = (status?: string) =>
+    String(status || '').trim().toLowerCase() === 'ditolak';
+
+  const visibleForumData = data.filter((d) => !isRejected(d.Status_Review));
+  const totalLaporan = visibleForumData.length;
+  const totalApproved = visibleForumData.filter(
+    (d) => String(d.Status_Review || '').trim().toLowerCase() === 'disetujui'
+  ).length;
 
   const userCounts: Record<string, number> = {};
-  data.forEach(item => {
+  visibleForumData.forEach(item => {
     const user = item.Username_Instagram?.trim();
     if (user && user.toLowerCase() !== 'anonim') {
       userCounts[user] = (userCounts[user] || 0) + 1;
@@ -89,6 +145,28 @@ export default function Sensus() {
 
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    if (!photoModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPhotoModal(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [photoModal]);
+
+  const openPhotoEvidence = (item: SensusData) => {
+    const photos = parsePhotoEvidenceList(item.Dokumentasi || '');
+    if (photos.length === 0) return;
+    setPhotoError(false);
+    setPhotoLoading(true);
+    setPhotoModal({
+      title: `${item.Nama_Kereta || 'Kereta'} • Kursi ${item.Nomor_Kursi}${item.Huruf_Kursi}`,
+      subtitle: `Laporan oleh @${item.Username_Instagram || 'anonim'} • Gerbong ${item.Gerbong || '-'}`,
+      photos,
+      index: 0,
+    });
   };
 
   return (
@@ -119,7 +197,7 @@ export default function Sensus() {
               <Trophy size={16} /> <span>Statistik</span>
             </button>
             <button onClick={() => setActiveTab('pusat')} className={`px-1.5 py-2 md:px-5 md:py-2.5 text-[11px] md:text-sm font-bold rounded-xl md:rounded-full transition-all flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 leading-tight ${activeTab === 'pusat' ? 'bg-slate-900 text-white shadow-md' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}>
-              <LayoutGrid size={16} /> <span className="whitespace-nowrap">Pusat Data</span>
+              <LayoutGrid size={16} /> <span className="whitespace-nowrap">Laporan</span>
             </button>
           </div>
         </div>
@@ -132,13 +210,13 @@ export default function Sensus() {
                 <Loader2 className="animate-spin text-[#F58220] mb-3" size={32} />
                 <p className="text-slate-500 text-sm font-medium">Menarik data dari database...</p>
               </div>
-            ) : data.length === 0 ? (
+            ) : visibleForumData.length === 0 ? (
               <div className="text-center py-16 bg-white border border-slate-200 rounded-2xl">
                 <Database size={48} className="mx-auto text-slate-300 mb-3" />
-                <p className="text-slate-500 font-medium">Belum ada laporan sensus.</p>
+                <p className="text-slate-500 font-medium">Belum ada laporan sensus yang ditampilkan.</p>
               </div>
             ) : (
-              data.map((item, index) => {
+              visibleForumData.map((item, index) => {
                 const ui = getStatusUI(item.Status_Review);
                 const initial = item.Username_Instagram ? item.Username_Instagram.charAt(0).toUpperCase() : '?';
                 
@@ -208,9 +286,13 @@ export default function Sensus() {
                       
                       {item.Dokumentasi && (
                         <div className="flex justify-center pt-1">
-                          <a href={item.Dokumentasi} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 px-4 py-2 rounded-lg transition-colors shadow-xs">
+                          <button
+                            type="button"
+                            onClick={() => openPhotoEvidence(item)}
+                            className="inline-flex items-center gap-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 px-4 py-2 rounded-lg transition-colors shadow-sm"
+                          >
                             <Camera size={14} /> Lihat Bukti Foto
-                          </a>
+                          </button>
                         </div>
                       )}
                     </div>
@@ -223,9 +305,36 @@ export default function Sensus() {
 
         {/* ================= TAB 2: UPDATE TERBARU ================= */}
         {activeTab === 'update' && (
-          <div className="max-w-3xl mx-auto">
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 md:p-8">
-              <h2 className="text-base sm:text-xl font-bold text-slate-900 mb-6 flex items-center gap-2 whitespace-nowrap">
+          <div className="max-w-3xl mx-auto space-y-5">
+            {/* BANNER SALURAN WHATSAPP */}
+            <div className="bg-emerald-950 text-white rounded-2xl p-5 md:p-6 shadow-md border border-emerald-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5">
+                <div className="w-11 h-11 rounded-xl bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-sm">
+                  <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                  </svg>
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-base text-white leading-snug">
+                    Saluran WhatsApp SeatKA
+                  </h3>
+                  <p className="text-xs text-emerald-100/80 mt-1 leading-relaxed">
+                    Langganan kabar terbaru soal penambahan daftar kereta, update denah kursi, dan info sensus langsung di WhatsApp.
+                  </p>
+                </div>
+              </div>
+              <a
+                href={URL_WHATSAPP_CHANNEL}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs sm:text-sm px-4 py-2.5 rounded-xl transition-colors shrink-0 shadow-sm"
+              >
+                Ikuti Saluran <ArrowUpRight size={15} />
+              </a>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 md:p-7 shadow-sm">
+              <h2 className="text-base sm:text-xl font-bold text-slate-900 mb-5 flex items-center gap-2 whitespace-nowrap">
                 <BellRing className="w-4 h-4 sm:w-5 sm:h-5 text-[#F58220] shrink-0" /> Pembaruan Denah Terbaru
               </h2>
               
@@ -239,20 +348,29 @@ export default function Sensus() {
                   <p className="text-slate-500 font-medium">Belum ada log pembaruan dari admin.</p>
                 </div>
               ) : (
-                <div className="space-y-6 relative before:absolute before:inset-0 before:ml-5 before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-slate-200 before:to-transparent">
+                <div className="space-y-3">
                   {updates.map((update, idx) => (
-                    <div key={idx} className="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active">
-                      <div className="flex items-center justify-center w-10 h-10 rounded-full border border-white bg-slate-100 text-slate-500 shadow shrink-0 md:order-1 md:group-odd:-translate-x-1/2 md:group-even:translate-x-1/2 z-10">
-                        <CheckCircle2 size={18} className="text-[#F58220]" />
+                    <div
+                      key={idx}
+                      className="bg-slate-50/80 hover:bg-slate-50 p-4 rounded-xl border border-slate-200 transition-colors"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <span className="text-[10px] font-bold text-[#F58220] bg-orange-100 px-2.5 py-1 rounded-md uppercase tracking-wider">
+                          {update.Tipe_Rangkaian || 'Update'}
+                        </span>
+                        <span className="text-xs text-slate-500 flex items-center gap-1 font-medium">
+                          <CalendarDays size={12} /> {update.Tanggal}
+                        </span>
                       </div>
-                      <div className="w-[calc(100%-4rem)] md:w-[calc(50%-2.5rem)] bg-slate-50 p-4 rounded-xl border border-slate-200 shadow-sm">
-                        <div className="flex flex-col md:flex-row md:items-center justify-between mb-2 gap-2">
-                          <span className="text-[10px] font-bold text-[#F58220] bg-orange-100 px-2 py-1 rounded w-fit uppercase tracking-wider">{update.Tipe_Rangkaian}</span>
-                          <span className="text-xs text-slate-500 flex items-center gap-1"><CalendarDays size={12}/> {update.Tanggal}</span>
-                        </div>
-                        <h3 className="font-bold text-slate-900">{update.Nama_KA} <span className="text-sm font-normal text-slate-500">({update.Nomor_KA})</span></h3>
-                        <p className="text-sm text-slate-600 mt-1 leading-relaxed">{update.Keterangan}</p>
-                      </div>
+                      <h3 className="font-bold text-slate-900 text-sm sm:text-base">
+                        {update.Nama_KA}{' '}
+                        <span className="text-xs sm:text-sm font-normal text-slate-500">
+                          ({update.Nomor_KA})
+                        </span>
+                      </h3>
+                      <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
+                        {update.Keterangan}
+                      </p>
                     </div>
                   ))}
                 </div>
@@ -308,50 +426,110 @@ export default function Sensus() {
           </div>
         )}
 
-        {/* ================= TAB 4: PUSAT DATA ================= */}
+        {/* ================= TAB 4: LAPORAN ================= */}
         {activeTab === 'pusat' && (
-          <div className="max-w-2xl mx-auto space-y-4">
-             <div className="bg-white border border-slate-200 rounded-2xl p-6 md:p-8 text-center shadow-sm">
-              <div className="bg-orange-50 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 text-[#F58220]">
-                <Database size={32} />
+          <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
+            {/* Card 1: Isi Form Sensus */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 md:p-7 shadow-sm flex flex-col justify-between relative overflow-hidden">
+              <div className="absolute top-0 left-0 right-0 h-1.5 bg-[#F58220]"></div>
+              <div>
+                <div className="flex items-center gap-3.5 mb-4 pt-1">
+                  <div className="w-12 h-12 rounded-xl bg-orange-50 border border-orange-200 flex items-center justify-center text-[#F58220] shrink-0">
+                    <Send size={22} />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-extrabold text-slate-900 leading-tight">
+                      Kirim Laporan Sensus
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Bantu penumpang lain dapat kursi terbaik
+                    </p>
+                  </div>
+                </div>
+
+                <p className="text-slate-600 text-xs sm:text-sm leading-relaxed mb-4">
+                  Naik kereta dan lihat posisi kursi atau rute kereta yang belum tercatat di SeatKA? Bagikan temuanmu lewat formulir singkat.
+                </p>
+
+                <div className="bg-slate-50 border border-slate-100 rounded-xl p-3.5 mb-6 space-y-2 text-xs text-slate-600">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 size={14} className="text-[#F58220] shrink-0" />
+                    <span>Catat nama/nomor KA, gerbong, &amp; nomor kursi</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 size={14} className="text-[#F58220] shrink-0" />
+                    <span>Lampirkan foto bukti posisi jendela/hadap kursi</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 size={14} className="text-[#F58220] shrink-0" />
+                    <span>Username IG tampil di Leaderboard (opsional)</span>
+                  </div>
+                </div>
               </div>
-              <h2 className="text-xl font-bold text-slate-900 mb-2">Bantu Lengkapi Data</h2>
-              <p className="text-slate-500 text-sm mb-6 max-w-md mx-auto">
-                Punya info kursi kereta? Isi form di bawah ini. Laporanmu akan ditinjau oleh admin sebelum tayang di web.
-              </p>
-              
-              {/* ======================================================== */}
-              {/* GANTI LINK GFORM DI SINI (Hapus tanda # dan masukkan link) */}
-              {/* ======================================================== */}
+
               <a 
                 href="https://docs.google.com/forms/d/e/1FAIpQLSdVKz1z5_yITlCglZG9IfA5poPFUXW-F-Q2GLMfhfqCcq8v9A/viewform?usp=dialog" 
                 target="_blank" 
                 rel="noreferrer" 
-                className="inline-flex items-center justify-center gap-2 w-full md:w-auto bg-[#F58220] text-white font-bold px-8 py-3.5 rounded-xl hover:bg-[#d97318] transition-colors shadow-md"
+                className="inline-flex items-center justify-center gap-2 w-full bg-[#F58220] text-white font-bold text-sm px-6 py-3.5 rounded-xl hover:bg-[#d97318] transition-colors shadow-md shadow-orange-500/20"
               >
-                Isi Form Sensus <ExternalLink size={18} />
+                Isi Form Sensus Sekarang <ExternalLink size={16} />
               </a>
             </div>
 
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center shadow-lg relative overflow-hidden">
-              <div className="absolute inset-0 opacity-[0.05]" style={{ backgroundImage: 'radial-gradient(#fff 1px, transparent 1px)', backgroundSize: '15px 15px' }}></div>
+            {/* Card 2: Transparansi Database */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 md:p-7 shadow-lg flex flex-col justify-between relative overflow-hidden">
+              <div
+                className="absolute inset-0 opacity-[0.06]"
+                style={{ backgroundImage: 'radial-gradient(#fff 1px, transparent 1px)', backgroundSize: '18px 18px' }}
+              ></div>
               <div className="relative z-10">
-                <FileSpreadsheet className="mx-auto text-slate-500 mb-3" size={32} />
-                <h3 className="font-bold text-white mb-2">Transparansi Database</h3>
-                <p className="text-slate-400 text-sm mb-4 max-w-md mx-auto">Ingin melihat data mentah (Pending, Disetujui, Ditolak) secara langsung? Buka file Google Sheets-nya.</p>
-                
-                {/* ======================================================== */}
-                {/* GANTI LINK SHEETS DI SINI (Hapus tanda # dan masukkan link) */}
-                {/* ======================================================== */}
-                <a 
-                  href="https://docs.google.com/spreadsheets/d/12zg15aLbkMIPWoO2xffyEEVXUY8dAQhqdn5gjAXZmk0/edit?usp=sharing" 
-                  target="_blank" 
-                  rel="noreferrer" 
-                  className="inline-flex items-center gap-2 bg-slate-800 text-slate-200 border border-slate-700 px-6 py-2.5 rounded-lg text-sm font-semibold hover:bg-slate-700 transition-colors"
-                >
-                  Buka Database Google Sheets <ExternalLink size={14} />
-                </a>
+                <div className="flex items-center gap-3.5 mb-4">
+                  <div className="w-12 h-12 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-[#F58220] shrink-0">
+                    <FileSpreadsheet size={22} />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-extrabold text-white leading-tight">
+                      Transparansi Database
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Data terbuka berbasis Google Sheets
+                    </p>
+                  </div>
+                </div>
+
+                <p className="text-slate-300 text-xs sm:text-sm leading-relaxed mb-4">
+                  Seluruh daftar kereta, stasiun, log pembaruan, serta status tinjauan sensus dikelola secara terbuka dan dapat dilihat langsung dalam mode baca.
+                </p>
+
+                <div className="grid grid-cols-2 gap-2.5 mb-6">
+                  <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-3">
+                    <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">
+                      Laporan Aktif
+                    </span>
+                    <span className="text-xl font-extrabold text-white mt-0.5 block">
+                      {totalLaporan}
+                    </span>
+                  </div>
+                  <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-3">
+                    <span className="text-[10px] uppercase tracking-wider text-emerald-400 font-bold flex items-center gap-1">
+                      <ShieldCheck size={11} /> Disetujui
+                    </span>
+                    <span className="text-xl font-extrabold text-emerald-400 mt-0.5 block">
+                      {totalApproved}
+                    </span>
+                  </div>
+                </div>
               </div>
+
+              <a 
+                href="https://docs.google.com/spreadsheets/d/12zg15aLbkMIPWoO2xffyEEVXUY8dAQhqdn5gjAXZmk0/edit?usp=sharing" 
+                target="_blank" 
+                rel="noreferrer" 
+                className="relative z-10 inline-flex items-center justify-center gap-2 w-full bg-white text-slate-900 font-bold text-sm px-6 py-3.5 rounded-xl hover:bg-slate-100 transition-colors shadow-sm"
+              >
+                Buka Database Google Sheets <ExternalLink size={16} />
+              </a>
             </div>
           </div>
         )}
@@ -367,6 +545,141 @@ export default function Sensus() {
         >
           <ArrowUp size={24} />
         </button>
+      )}
+
+      {/* MODAL LIGHTBOX BUKTI FOTO */}
+      {photoModal && (
+        <div
+          className="fixed inset-0 z-[70] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPhotoModal(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-slate-50">
+              <div className="min-w-0 pr-3">
+                <h3 className="text-sm font-extrabold text-slate-900 truncate">{photoModal.title}</h3>
+                <p className="text-[11px] text-slate-500 truncate">{photoModal.subtitle}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPhotoModal(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 transition-colors shrink-0"
+                aria-label="Tutup pratinjau"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Area Gambar */}
+            <div className="relative bg-slate-950 min-h-[260px] max-h-[68vh] flex items-center justify-center overflow-hidden">
+              {photoLoading && !photoError && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-300 z-10 pointer-events-none">
+                  <Loader2 className="animate-spin text-[#F58220] mb-2" size={28} />
+                  <span className="text-xs font-medium">Memuat bukti foto...</span>
+                </div>
+              )}
+
+              {photoError ? (
+                <div className="p-8 text-center text-slate-300 max-w-sm">
+                  <ImageOff className="mx-auto text-slate-500 mb-3" size={36} />
+                  <p className="text-sm font-bold text-white mb-1">Pratinjau tidak dapat dimuat</p>
+                  <p className="text-xs text-slate-400 mb-4 leading-relaxed">
+                    File mungkin masih diset pribadi di Google Drive atau formatnya bukan gambar langsung.
+                  </p>
+                  <a
+                    href={photoModal.photos[photoModal.index].originalUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 bg-[#F58220] text-white text-xs font-bold px-4 py-2.5 rounded-lg hover:bg-[#d97318] transition-colors"
+                  >
+                    Buka di Google Drive <ExternalLink size={14} />
+                  </a>
+                </div>
+              ) : (
+                <img
+                  key={photoModal.photos[photoModal.index].previewUrl}
+                  src={photoModal.photos[photoModal.index].previewUrl}
+                  alt={photoModal.title}
+                  onLoad={() => setPhotoLoading(false)}
+                  onError={() => {
+                    setPhotoLoading(false);
+                    setPhotoError(true);
+                  }}
+                  className={`max-h-[68vh] w-full object-contain transition-opacity duration-200 ${
+                    photoLoading ? 'opacity-0' : 'opacity-100'
+                  }`}
+                />
+              )}
+
+              {photoModal.photos.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPhotoError(false);
+                      setPhotoLoading(true);
+                      setPhotoModal((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              index: (prev.index - 1 + prev.photos.length) % prev.photos.length,
+                            }
+                          : null
+                      );
+                    }}
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 bg-slate-900/80 text-white p-2 rounded-full hover:bg-slate-900 transition-colors"
+                    aria-label="Foto sebelumnya"
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPhotoError(false);
+                      setPhotoLoading(true);
+                      setPhotoModal((prev) =>
+                        prev ? { ...prev, index: (prev.index + 1) % prev.photos.length } : null
+                      );
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 bg-slate-900/80 text-white p-2 rounded-full hover:bg-slate-900 transition-colors"
+                    aria-label="Foto berikutnya"
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                </>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="flex items-center justify-between px-4 py-3 bg-white border-t border-slate-100">
+              <div className="text-xs text-slate-500 font-medium">
+                {photoModal.photos.length > 1
+                  ? `Foto ${photoModal.index + 1} dari ${photoModal.photos.length}`
+                  : 'Dokumentasi relawan'}
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={photoModal.photos[photoModal.index].originalUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition-colors"
+                >
+                  Buka Asli <ExternalLink size={12} />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPhotoModal(null)}
+                  className="text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 px-3.5 py-1.5 rounded-lg transition-colors"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
     </div>

@@ -1,4 +1,4 @@
-import { Train, Search, Map, ShieldAlert, Heart, Code, ExternalLink, ArrowLeft } from 'lucide-react';
+import { Train, Search, Map, AlertCircle, Heart, Code, ExternalLink, ArrowLeft, Info } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 export default function About() {
@@ -54,15 +54,38 @@ export default function About() {
           </div>
         </div>
 
+        {/* Tips Memilih Kursi & Dinamika Rangkaian */}
+        <div className="bg-white border border-slate-200 rounded-xl p-5 md:p-6 mb-6 shadow-sm">
+          <h2 className="text-base md:text-lg font-bold text-slate-900 mb-2.5 flex items-center gap-2">
+            <Info className="text-[#F58220] shrink-0" size={20} /> Tips Memilih Kursi
+          </h2>
+          <p className="text-slate-600 text-xs md:text-sm leading-relaxed">
+            Kamu dapat memilih kursi berdasarkan data sensus penumpang sebelumnya. Namun harap diingat bahwa susunan dan tipe rangkaian kereta api bersifat dinamis serta dapat berubah sewaktu-waktu mengikuti stok sarana maupun kebijakan operasional PT KAI.{' '}
+            <strong className="text-slate-800">
+              SeatKA hanya menyajikan informasi referensi dari pengalaman penumpang terdahulu
+            </strong>{' '}
+            dan tidak dapat dijadikan patokan mutlak saat keberangkatan.
+          </p>
+        </div>
+
         {/* DISCLAIMER */}
-        <div className="bg-orange-50 border border-orange-200 rounded-lg p-5 md:p-6 mb-6 flex gap-4 items-start">
-          <ShieldAlert className="text-[#F58220] shrink-0 mt-0.5" size={24} />
-          <div>
-            <h3 className="font-bold text-orange-900 text-sm mb-2">Disclaimer & Non-Afiliasi</h3>
-            <p className="text-xs text-orange-800 leading-relaxed font-medium">
-              SeatKA adalah proyek independen yang dikembangkan secara swadaya oleh komunitas pecinta kereta api (railfans). 
-              <strong> Kami TIDAK bekerja sama atau didukung secara resmi oleh PT. Kereta Api Indonesia (Persero) maupun instansi resmi lainnya.</strong> Seluruh data yang disajikan bersifat komunitas dan bisa berubah sewaktu-waktu mengikuti kebijakan PT. KAI.
-            </p>
+        <div className="bg-amber-50 border-2 border-red-400 border-l-8 border-l-red-600 rounded-xl p-5 md:p-6 mb-6 shadow-md">
+          <div className="flex items-start gap-3.5">
+            <div className="bg-red-600 text-white p-2.5 rounded-lg shrink-0 shadow-sm">
+              <AlertCircle size={22} />
+            </div>
+            <div>
+              <h3 className="font-extrabold text-slate-900 text-base mb-1.5">
+                Disclaimer
+              </h3>
+              <p className="text-xs md:text-sm text-slate-800 leading-relaxed font-medium">
+                SeatKA adalah proyek independen yang dikembangkan secara swadaya oleh komunitas pecinta kereta api (railfans).{' '}
+                <strong className="text-red-700 underline decoration-red-300 decoration-2 underline-offset-2">
+                  Kami TIDAK bekerja sama, berafiliasi, atau didukung secara resmi oleh PT. Kereta Api Indonesia (Persero) maupun instansi resmi lainnya.
+                </strong>{' '}
+                Seluruh data denah merupakan hasil prediksi dan validasi sensus komunitas yang dapat berubah sewaktu-waktu sesuai operasional rangkaian di lapangan.
+              </p>
+            </div>
           </div>
         </div>
 

@@ -1,0 +1,196 @@
+import type { CarLayout, FacingStatus, SeatItem, TrainLayout, WindowStatus } from '../types';
+
+export interface CompactCarLayout {
+  id: string;
+  name: string;
+  cols: string;
+  reverse?: boolean;
+  grid: string[];
+}
+
+export interface CompactTrainLayout {
+  v: 2;
+  nomorKa: string;
+  namaKa: string;
+  relasi: string;
+  stations: string[];
+  tipeRangkaian: string;
+  trainset?: TrainLayout['trainset'];
+  cars: CompactCarLayout[];
+}
+
+const WINDOW_ENCODE: Record<WindowStatus, string> = {
+  Full: 'F',
+  Partial: 'P',
+  Blank: 'B',
+};
+
+const WINDOW_DECODE: Record<string, WindowStatus> = {
+  F: 'Full',
+  P: 'Partial',
+  B: 'Blank',
+};
+
+const FACING_ENCODE: Record<FacingStatus, string> = {
+  Depan: 'D',
+  Belakang: 'B',
+  'Belum Pasti': 'U',
+};
+
+const FACING_DECODE: Record<string, FacingStatus> = {
+  D: 'Depan',
+  B: 'Belakang',
+  U: 'Belum Pasti',
+};
+
+export function normalizeFacing(value: unknown): FacingStatus {
+  const raw = String(value ?? '').trim().toLowerCase();
+  if (raw === 'belakang' || raw === 'mundur') return 'Belakang';
+  if (
+    raw === 'belum pasti' ||
+    raw === 'belum bisa dipastikan' ||
+    raw === 'uncertain' ||
+    raw === 'unknown' ||
+    raw === '?'
+  ) {
+    return 'Belum Pasti';
+  }
+  return 'Depan';
+}
+
+export function normalizeWindow(value: unknown): WindowStatus {
+  const raw = String(value ?? '').trim().toLowerCase();
+  if (raw === 'partial' || raw === 'sebagian') return 'Partial';
+  if (raw === 'blank' || raw === 'tanpa jendela' || raw === 'tembok') return 'Blank';
+  return 'Full';
+}
+
+export function encodeTrainLayout(layout: TrainLayout): CompactTrainLayout {
+  const compactCars: CompactCarLayout[] = (layout.cars || []).map((car) => {
+    const colsArr = car.cols || [];
+    const colsStr = colsArr.join('');
+    const rowCount = car.rows || 0;
+    const isReverse = Boolean(car.reverse);
+    const grid: string[] = [];
+
+    for (let visualIdx = 0; visualIdx < rowCount; visualIdx++) {
+      const rowNum = isReverse ? rowCount - visualIdx : visualIdx + 1;
+      let rowCode = '';
+      for (const col of colsArr) {
+        const seat = car.items?.[`${rowNum}${col}`];
+        if (!seat) {
+          rowCode += '--';
+        } else {
+          const w = WINDOW_ENCODE[normalizeWindow(seat.window)] || 'F';
+          const f = FACING_ENCODE[normalizeFacing(seat.facing)] || 'D';
+          rowCode += `${w}${f}`;
+        }
+      }
+      grid.push(rowCode);
+    }
+
+    return {
+      id: car.id,
+      name: car.name,
+      cols: colsStr,
+      ...(isReverse ? { reverse: true } : {}),
+      grid,
+    };
+  });
+
+  return {
+    v: 2,
+    nomorKa: layout.nomorKa,
+    namaKa: layout.namaKa,
+    relasi: layout.relasi,
+    stations: layout.stations,
+    tipeRangkaian: layout.tipeRangkaian,
+    ...(layout.trainset && layout.trainset.length > 0 ? { trainset: layout.trainset } : {}),
+    cars: compactCars,
+  };
+}
+
+export function decodeTrainLayout(raw: unknown): TrainLayout | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, any>;
+
+  if (obj.v === 2 && Array.isArray(obj.cars)) {
+    const cars: CarLayout[] = obj.cars.map((car: CompactCarLayout) => {
+      const colsArr = String(car.cols || 'ABCD').split('').filter(Boolean);
+      const grid = Array.isArray(car.grid) ? car.grid : [];
+      const rowCount = grid.length;
+      const isReverse = Boolean(car.reverse);
+      const items: Record<string, SeatItem> = {};
+
+      grid.forEach((rowStr, visualIdx) => {
+        const rowNum = isReverse ? rowCount - visualIdx : visualIdx + 1;
+        colsArr.forEach((col, colIdx) => {
+          const pair = String(rowStr || '').slice(colIdx * 2, colIdx * 2 + 2);
+          if (!pair || pair === '--' || pair.length < 2) return;
+          const id = `${rowNum}${col}`;
+          items[id] = {
+            id,
+            window: WINDOW_DECODE[pair[0]] || 'Full',
+            facing: FACING_DECODE[pair[1]] || 'Depan',
+          };
+        });
+      });
+
+      return {
+        id: car.id,
+        name: car.name,
+        rows: rowCount,
+        cols: colsArr,
+        reverse: isReverse,
+        items,
+      };
+    });
+
+    return {
+      nomorKa: String(obj.nomorKa || '').trim(),
+      namaKa: String(obj.namaKa || '').trim(),
+      relasi: String(obj.relasi || '').trim(),
+      stations: Array.isArray(obj.stations) ? obj.stations : [],
+      tipeRangkaian: String(obj.tipeRangkaian || '').trim(),
+      trainset: Array.isArray(obj.trainset) ? obj.trainset : [],
+      cars,
+    };
+  }
+
+  // Legacy v1 TrainLayout
+  if (Array.isArray(obj.cars)) {
+    const cars: CarLayout[] = obj.cars.map((car: any) => {
+      const normalizedItems: Record<string, SeatItem> = {};
+      if (car.items && typeof car.items === 'object') {
+        Object.entries(car.items).forEach(([key, val]: [string, any]) => {
+          if (!val) return;
+          normalizedItems[key] = {
+            id: val.id || key,
+            window: normalizeWindow(val.window),
+            facing: normalizeFacing(val.facing),
+          };
+        });
+      }
+      return {
+        id: car.id,
+        name: car.name,
+        rows: Number(car.rows) || 0,
+        cols: Array.isArray(car.cols) ? car.cols : ['A', 'B', 'C', 'D'],
+        reverse: Boolean(car.reverse),
+        items: normalizedItems,
+      };
+    });
+
+    return {
+      nomorKa: String(obj.nomorKa || '').trim(),
+      namaKa: String(obj.namaKa || '').trim(),
+      relasi: String(obj.relasi || '').trim(),
+      stations: Array.isArray(obj.stations) ? obj.stations : [],
+      tipeRangkaian: String(obj.tipeRangkaian || '').trim(),
+      trainset: Array.isArray(obj.trainset) ? obj.trainset : [],
+      cars,
+    };
+  }
+
+  return null;
+}

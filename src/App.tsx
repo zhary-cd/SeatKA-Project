@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import Home from './pages/Home';
 import Sensus from './pages/Sensus';
 import BottomNav from './components/BottomNav';
@@ -8,6 +8,10 @@ import SeatMap from './pages/SeatMap';
 import Editor from './pages/Editor';
 import About from './pages/About';
 import ScrollToTop from './components/ScrollToTop';
+import { OfflineIndicator } from './components/OfflineIndicator';
+
+const rawEditorPath = (import.meta.env.VITE_EDITOR_PATH || '/studio-seatka').trim();
+const editorPath = rawEditorPath.startsWith('/') ? rawEditorPath : `/${rawEditorPath}`;
 
 function App() {
   return (
@@ -22,11 +26,13 @@ function App() {
             {/* RUTE BARU: Pakai nomorKa */}
             <Route path="/seatmap/:nomorKa" element={<SeatMap />} />
             <Route path="/sensus" element={<Sensus />} />
-            <Route path="/editor" element={<Editor />} />
+            <Route path={editorPath} element={<Editor />} />
             <Route path="/about" element={<About />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </div>
         <BottomNav />
+        <OfflineIndicator />
       </div>
     </BrowserRouter>
   );

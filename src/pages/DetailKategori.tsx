@@ -117,7 +117,7 @@ export default function DetailKategori() {
           <div>
             <Link
               to="/"
-              className="inline-flex items-center gap-2 bg-slate-900/70 backdrop-blur-xs text-white border border-white/20 px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-slate-900 transition-colors"
+              className="inline-flex items-center gap-2 bg-slate-900/70 backdrop-blur-sm text-white border border-white/20 px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-slate-900 transition-colors"
             >
               <ArrowLeft size={15} /> Kembali ke Beranda
             </Link>

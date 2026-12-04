@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { ArrowRight, ArrowLeftRight, Train, MapPin, X, Loader2, Search as SearchIcon, Star } from 'lucide-react';
+import { ArrowRight, ArrowLeftRight, Train, MapPin, X, Loader2, Search as SearchIcon, Star, Info } from 'lucide-react';
 import { fetchKeretaData, fetchStasiunData, buildStationMap, resolveStationName } from '../sheets';
 import type { KeretaData, StasiunData } from '../sheets';
 import { Link } from 'react-router-dom';
@@ -142,6 +142,17 @@ export default function Search() {
           </button>
         </div>
 
+        <div className="mb-8 bg-orange-50/90 border border-orange-200 rounded-xl px-4 py-3.5 flex items-start gap-3 shadow-sm">
+          <Info size={18} className="text-[#F58220] shrink-0 mt-0.5" />
+          <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+            Daftar stasiun &amp; kereta bertambah bertahap sesuai laporan sensus penumpang. Rute atau keretamu belum muncul? Yuk bantu tambahkan lewat menu{' '}
+            <Link to="/sensus" className="font-bold text-[#F58220] hover:underline">
+              Sensus
+            </Link>
+            !
+          </p>
+        </div>
+
         {loading ? (
           <div className="flex flex-col items-center justify-center py-12 text-slate-400">
             <Loader2 className="animate-spin mb-4" size={32} />
@@ -225,25 +236,25 @@ export default function Search() {
 
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-4 backdrop-blur-sm">
-          <div className="bg-white w-full max-w-md rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]">
-            <div className="p-4 border-b border-slate-200 flex justify-between items-center bg-slate-50">
-              <h3 className="font-bold text-slate-900">Pilih Stasiun {modalType === 'asal' ? 'Asal' : 'Tujuan'}</h3>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-red-500"><X size={24} /></button>
+          <div className="bg-white w-full max-w-xs sm:max-w-sm rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[62vh]">
+            <div className="px-3.5 py-2.5 border-b border-slate-200 flex justify-between items-center bg-slate-50">
+              <h3 className="font-bold text-sm text-slate-900">Pilih Stasiun {modalType === 'asal' ? 'Asal' : 'Tujuan'}</h3>
+              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-red-500 p-0.5"><X size={20} /></button>
             </div>
-            <div className="p-4 border-b border-slate-100">
+            <div className="p-2.5 border-b border-slate-100">
               <div className="relative">
-                <SearchIcon size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input type="text" placeholder="Cari nama atau kode stasiun..." value={searchStasiun} onChange={(e) => setSearchStasiun(e.target.value)} className="w-full bg-slate-100 border border-slate-200 text-slate-900 text-sm rounded-md focus:ring-[#F58220] focus:border-[#F58220] block p-3 pl-10" />
+                <SearchIcon size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input type="text" placeholder="Cari nama atau kode stasiun..." value={searchStasiun} onChange={(e) => setSearchStasiun(e.target.value)} className="w-full bg-slate-100 border border-slate-200 text-slate-900 text-xs sm:text-sm rounded-md focus:ring-[#F58220] focus:border-[#F58220] block py-2 pl-9 pr-3" />
               </div>
             </div>
-            <div className="overflow-y-auto flex-1 p-2">
+            <div className="overflow-y-auto flex-1 p-1.5">
               {filteredStasiun.length === 0 ? (
-                <p className="text-center text-slate-500 py-6 text-sm">Stasiun tidak ditemukan.</p>
+                <p className="text-center text-slate-500 py-5 text-xs">Stasiun tidak ditemukan.</p>
               ) : (
                 filteredStasiun.map((st, idx) => (
-                  <button key={idx} onClick={() => handleSelectStasiun(st)} className="w-full text-left p-3 hover:bg-slate-50 border-b border-slate-50 rounded-md transition-colors flex justify-between items-center group">
-                    <span className="font-semibold text-slate-800 group-hover:text-[#F58220]">{st.Nama_Stasiun}</span>
-                    <span className="font-mono text-xs bg-slate-100 px-2 py-1 rounded text-slate-500">{st.Kode_Stasiun}</span>
+                  <button key={idx} onClick={() => handleSelectStasiun(st)} className="w-full text-left px-3 py-2 hover:bg-slate-50 border-b border-slate-50 last:border-b-0 rounded-md transition-colors flex justify-between items-center group">
+                    <span className="font-semibold text-xs sm:text-sm text-slate-800 group-hover:text-[#F58220]">{st.Nama_Stasiun}</span>
+                    <span className="font-mono text-[11px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-500">{st.Kode_Stasiun}</span>
                   </button>
                 ))
               )}

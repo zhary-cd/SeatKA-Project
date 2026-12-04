@@ -2,8 +2,10 @@ import { useState, useEffect, useMemo } from 'react';
 import { Star, TrainFront, ChevronRight, Search, Train } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { kategoriKursi } from '../data';
-import { getFavorites, toggleTrainFavorite } from '../utils/favorites';
+import { fetchKeretaData, fetchStasiunData, buildStationMap, resolveStationName } from '../sheets';
+import { getFavorites, saveFavorites, toggleTrainFavorite } from '../utils/favorites';
 import type { FavoriteTrain } from '../utils/favorites';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 
 interface HeroHeading {
   top: string;
@@ -56,6 +58,61 @@ export default function Home() {
     };
   }, []);
 
+  // Pastikan setiap KA Favorit selalu sinkron label kelas & relasinya dari master sheet
+  useEffect(() => {
+    if (favorites.length === 0) return;
+    let active = true;
+    const hydrateFavorites = async () => {
+      try {
+        const [keretaList, stasiunList] = await Promise.all([
+          fetchKeretaData(),
+          fetchStasiunData().catch(() => []),
+        ]);
+        if (!active) return;
+        const stationMap = buildStationMap(stasiunList);
+        let changed = false;
+        const hydrated = favorites.map((fav) => {
+          const match = keretaList.find(
+            (k) => String(k.Nomor_KA).trim() === String(fav.nomorKa).trim()
+          );
+          if (!match) return fav;
+          const nextTipe = match.Tipe_Rangkaian || match.Tipe_Kursi || fav.tipeKursi || '';
+          const nextNama = match.Nama_KA || fav.namaKa;
+          const nextRelasi =
+            match.Kode_Keberangkatan && match.Kode_Tujuan
+              ? `${resolveStationName(match.Kode_Keberangkatan, stationMap)} - ${resolveStationName(match.Kode_Tujuan, stationMap)}`
+              : fav.relasi;
+
+          if (
+            nextTipe !== (fav.tipeKursi || '') ||
+            nextNama !== fav.namaKa ||
+            nextRelasi !== fav.relasi
+          ) {
+            changed = true;
+            return {
+              ...fav,
+              namaKa: nextNama,
+              tipeKursi: nextTipe,
+              relasi: nextRelasi,
+            };
+          }
+          return fav;
+        });
+
+        if (changed) {
+          saveFavorites(hydrated);
+          setFavorites(hydrated);
+        }
+      } catch {
+        // ignore network errors when offline
+      }
+    };
+    hydrateFavorites();
+    return () => {
+      active = false;
+    };
+  }, [favorites.length]);
+
   const handleRemoveFavorite = (train: FavoriteTrain, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -70,11 +127,14 @@ export default function Home() {
         <div className="absolute inset-0 opacity-[0.03]" style={{ backgroundImage: 'linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)', backgroundSize: '40px 40px' }}></div>
         
         <div className="relative z-10 max-w-6xl mx-auto flex flex-col items-center">
-          <div className="flex justify-between items-center w-full mb-10 md:hidden">
+          <div className="flex justify-between items-center w-full mb-10 md:hidden gap-2">
             <h1 className="text-2xl font-extrabold text-white tracking-tight">SeatKA<span className="text-[#F58220]">.</span></h1>
-            <Link to="/about" className="text-slate-300 text-[11px] font-medium border border-slate-700 px-3 py-1.5 rounded-md hover:bg-slate-800 transition-colors">
-              Apa itu SeatKA?
-            </Link>
+            <div className="flex items-center gap-2">
+              <PWAInstallButton variant="compact" />
+              <Link to="/about" className="text-slate-300 text-[11px] font-medium border border-slate-700 px-3 py-1.5 rounded-md hover:bg-slate-800 transition-colors">
+                Apa itu SeatKA?
+              </Link>
+            </div>
           </div>
 
           <div className="text-center flex flex-col items-center">
@@ -91,9 +151,12 @@ export default function Home() {
               Cek posisi jendela dan arah hadap kursi sebelum kamu beli tiket kereta ekonomi.
             </p>
             
-            <Link to="/search" className="inline-flex items-center gap-2 bg-white text-slate-900 font-bold px-8 py-3.5 rounded-lg hover:bg-[#F58220] hover:text-white transition-colors shadow-lg">
-              <Search size={20} /> Cari Kereta / Relasi
-            </Link>
+            <div className="flex flex-col sm:flex-row items-center gap-3">
+              <Link to="/search" className="inline-flex items-center gap-2 bg-white text-slate-900 font-bold px-8 py-3.5 rounded-lg hover:bg-[#F58220] hover:text-white transition-colors shadow-lg">
+                <Search size={20} /> Cari Kereta / Relasi
+              </Link>
+              <PWAInstallButton variant="hero" />
+            </div>
           </div>
         </div>
       </div>
@@ -122,9 +185,11 @@ export default function Home() {
                     </div>
                     <div className="min-w-0">
                       <p className="font-bold text-slate-900 text-sm truncate group-hover:text-[#F58220] transition-colors">{ka.namaKa}</p>
-                      <div className="flex items-center gap-1.5 text-[11px] text-slate-500 mt-0.5 truncate">
-                        <span className="font-mono bg-white border border-slate-200 px-1.5 py-0.2 rounded text-slate-600">KA {ka.nomorKa}</span>
-                        {ka.tipeKursi && <span className="truncate">{ka.tipeKursi}</span>}
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 mt-0.5">
+                        <span className="font-mono bg-white border border-slate-200 px-1.5 py-0.5 rounded text-slate-600 whitespace-nowrap shrink-0">KA {ka.nomorKa}</span>
+                        {ka.tipeKursi && (
+                          <span className="font-medium text-[#F58220] whitespace-nowrap truncate">{ka.tipeKursi}</span>
+                        )}
                       </div>
                     </div>
                   </div>
