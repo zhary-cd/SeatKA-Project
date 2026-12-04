@@ -207,7 +207,7 @@ export default function Sensus() {
           <div className="max-w-3xl mx-auto space-y-4">
             {loading ? (
               <div className="flex flex-col items-center justify-center py-20 bg-white border border-slate-200 rounded-2xl">
-                <Loader2 className="animate-spin text-[#F58220] mb-3" size={32} />
+                <Loader2 className="animate-spin text-kai mb-3" size={32} />
                 <p className="text-slate-500 text-sm font-medium">Menarik data dari database...</p>
               </div>
             ) : visibleForumData.length === 0 ? (
@@ -244,7 +244,7 @@ export default function Sensus() {
                     
                     <div className="pl-2 mb-4">
                       <div className="flex items-center gap-2 mb-3">
-                        <Train size={18} className="text-[#F58220]" />
+                        <Train size={18} className="text-kai" />
                         <h3 className="font-bold text-slate-900 text-lg">
                           {item.Nama_Kereta} 
                           <span className="text-sm font-normal text-slate-500 ml-1">
@@ -335,12 +335,12 @@ export default function Sensus() {
 
             <div className="bg-white border border-slate-200 rounded-2xl p-5 md:p-7 shadow-sm">
               <h2 className="text-base sm:text-xl font-bold text-slate-900 mb-5 flex items-center gap-2 whitespace-nowrap">
-                <BellRing className="w-4 h-4 sm:w-5 sm:h-5 text-[#F58220] shrink-0" /> Pembaruan Denah Terbaru
+                <BellRing className="w-4 h-4 sm:w-5 sm:h-5 text-kai shrink-0" /> Pembaruan Denah Terbaru
               </h2>
               
               {loadingUpdates ? (
                 <div className="flex flex-col items-center justify-center py-12">
-                  <Loader2 className="animate-spin text-[#F58220] mb-3" size={32} />
+                  <Loader2 className="animate-spin text-kai mb-3" size={32} />
                   <p className="text-slate-500 text-sm font-medium">Memuat log pembaruan...</p>
                 </div>
               ) : updates.length === 0 ? (
@@ -355,7 +355,7 @@ export default function Sensus() {
                       className="bg-slate-50/80 hover:bg-slate-50 p-4 rounded-xl border border-slate-200 transition-colors"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                        <span className="text-[10px] font-bold text-[#F58220] bg-orange-100 px-2.5 py-1 rounded-md uppercase tracking-wider">
+                        <span className="text-[10px] font-bold text-kai bg-orange-100 px-2.5 py-1 rounded-md uppercase tracking-wider">
                           {update.Tipe_Rangkaian || 'Update'}
                         </span>
                         <span className="text-xs text-slate-500 flex items-center gap-1 font-medium">
@@ -385,7 +385,7 @@ export default function Sensus() {
             <div className="space-y-4">
               <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
                 <h3 className="font-bold text-slate-900 mb-4 flex items-center gap-2">
-                  <Award className="text-[#F58220]" size={20} /> Ringkasan Data
+                  <Award className="text-kai" size={20} /> Ringkasan Data
                 </h3>
                 <div className="space-y-3">
                   <div className="flex justify-between items-center p-4 bg-slate-50 rounded-xl border border-slate-100">
@@ -431,10 +431,10 @@ export default function Sensus() {
           <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
             {/* Card 1: Isi Form Sensus */}
             <div className="bg-white border border-slate-200 rounded-2xl p-6 md:p-7 shadow-sm flex flex-col justify-between relative overflow-hidden">
-              <div className="absolute top-0 left-0 right-0 h-1.5 bg-[#F58220]"></div>
+              <div className="absolute top-0 left-0 right-0 h-1.5 bg-kai"></div>
               <div>
                 <div className="flex items-center gap-3.5 mb-4 pt-1">
-                  <div className="w-12 h-12 rounded-xl bg-orange-50 border border-orange-200 flex items-center justify-center text-[#F58220] shrink-0">
+                  <div className="w-12 h-12 rounded-xl bg-orange-50 border border-orange-200 flex items-center justify-center text-kai shrink-0">
                     <Send size={22} />
                   </div>
                   <div>
@@ -453,15 +453,15 @@ export default function Sensus() {
 
                 <div className="bg-slate-50 border border-slate-100 rounded-xl p-3.5 mb-6 space-y-2 text-xs text-slate-600">
                   <div className="flex items-center gap-2">
-                    <CheckCircle2 size={14} className="text-[#F58220] shrink-0" />
+                    <CheckCircle2 size={14} className="text-kai shrink-0" />
                     <span>Catat nama/nomor KA, gerbong, &amp; nomor kursi</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <CheckCircle2 size={14} className="text-[#F58220] shrink-0" />
+                    <CheckCircle2 size={14} className="text-kai shrink-0" />
                     <span>Lampirkan foto bukti posisi jendela/hadap kursi</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <CheckCircle2 size={14} className="text-[#F58220] shrink-0" />
+                    <CheckCircle2 size={14} className="text-kai shrink-0" />
                     <span>Username IG tampil di Leaderboard (opsional)</span>
                   </div>
                 </div>
@@ -471,7 +471,7 @@ export default function Sensus() {
                 href="https://docs.google.com/forms/d/e/1FAIpQLSdVKz1z5_yITlCglZG9IfA5poPFUXW-F-Q2GLMfhfqCcq8v9A/viewform?usp=dialog" 
                 target="_blank" 
                 rel="noreferrer" 
-                className="inline-flex items-center justify-center gap-2 w-full bg-[#F58220] text-white font-bold text-sm px-6 py-3.5 rounded-xl hover:bg-[#d97318] transition-colors shadow-md shadow-orange-500/20"
+                className="inline-flex items-center justify-center gap-2 w-full bg-kai text-white font-bold text-sm px-6 py-3.5 rounded-xl hover:bg-[#d97318] transition-colors shadow-md shadow-orange-500/20"
               >
                 Isi Form Sensus Sekarang <ExternalLink size={16} />
               </a>
@@ -485,7 +485,7 @@ export default function Sensus() {
               ></div>
               <div className="relative z-10">
                 <div className="flex items-center gap-3.5 mb-4">
-                  <div className="w-12 h-12 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-[#F58220] shrink-0">
+                  <div className="w-12 h-12 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-kai shrink-0">
                     <FileSpreadsheet size={22} />
                   </div>
                   <div>
@@ -540,7 +540,7 @@ export default function Sensus() {
       {showScrollButton && (
         <button
           onClick={scrollToTop}
-          className="fixed bottom-24 md:bottom-10 right-4 md:right-10 bg-slate-900 text-white p-3.5 rounded-full shadow-xl hover:bg-[#F58220] transition-colors z-50"
+          className="fixed bottom-24 md:bottom-10 right-4 md:right-10 bg-slate-900 text-white p-3.5 rounded-full shadow-xl hover:bg-kai transition-colors z-50"
           title="Kembali ke atas"
         >
           <ArrowUp size={24} />
@@ -550,7 +550,7 @@ export default function Sensus() {
       {/* MODAL LIGHTBOX BUKTI FOTO */}
       {photoModal && (
         <div
-          className="fixed inset-0 z-[70] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-70 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setPhotoModal(null)}
         >
           <div
@@ -574,10 +574,10 @@ export default function Sensus() {
             </div>
 
             {/* Area Gambar */}
-            <div className="relative bg-slate-950 min-h-[260px] max-h-[68vh] flex items-center justify-center overflow-hidden">
+            <div className="relative bg-slate-950 min-h-64 max-h-[68vh] flex items-center justify-center overflow-hidden">
               {photoLoading && !photoError && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-300 z-10 pointer-events-none">
-                  <Loader2 className="animate-spin text-[#F58220] mb-2" size={28} />
+                  <Loader2 className="animate-spin text-kai mb-2" size={28} />
                   <span className="text-xs font-medium">Memuat bukti foto...</span>
                 </div>
               )}
@@ -593,7 +593,7 @@ export default function Sensus() {
                     href={photoModal.photos[photoModal.index].originalUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 bg-[#F58220] text-white text-xs font-bold px-4 py-2.5 rounded-lg hover:bg-[#d97318] transition-colors"
+                    className="inline-flex items-center gap-1.5 bg-kai text-white text-xs font-bold px-4 py-2.5 rounded-lg hover:bg-[#d97318] transition-colors"
                   >
                     Buka di Google Drive <ExternalLink size={14} />
                   </a>
