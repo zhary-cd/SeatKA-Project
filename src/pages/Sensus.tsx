@@ -762,7 +762,7 @@ export default function Sensus() {
       {showScrollButton && (
         <button
           onClick={scrollToTop}
-          className="fixed bottom-24 md:bottom-10 right-4 md:right-10 bg-slate-900 text-white p-3.5 rounded-full shadow-xl hover:bg-kai transition-colors z-50"
+          className="fixed bottom-35 md:bottom-10 right-4 md:right-10 bg-slate-900 text-white p-3.5 rounded-full shadow-xl hover:bg-kai transition-colors z-50"
           title="Kembali ke atas"
         >
           <ArrowUp size={24} />

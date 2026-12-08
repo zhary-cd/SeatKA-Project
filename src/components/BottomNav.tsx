@@ -6,6 +6,12 @@ import { RefreshDataButton } from './RefreshDataButton';
 
 export default function BottomNav() {
   const location = useLocation();
+  const isDataRoute =
+    location.pathname === '/' ||
+    location.pathname === '/search' ||
+    location.pathname === '/sensus' ||
+    location.pathname.startsWith('/kategori/') ||
+    location.pathname.startsWith('/seatmap/');
   
   const navItemClass = (path: string) => 
     `flex flex-col md:flex-row items-center gap-1.5 px-4 py-2 rounded-md transition-all text-sm font-medium ${
@@ -16,6 +22,8 @@ export default function BottomNav() {
 
   return (
     <>
+      {isDataRoute && <RefreshDataButton variant="floating" />}
+
       {/* MOBILE NAV */}
       <div className="md:hidden fixed bottom-0 w-full bg-white border-t border-slate-200 flex justify-around items-center h-17 z-50">
         <Link to="/" className={navItemClass('/')}>
@@ -30,7 +38,6 @@ export default function BottomNav() {
           <ClipboardList size={22} strokeWidth={location.pathname === '/sensus' ? 2.5 : 2} />
           <span className="text-[11px]">Sensus</span>
         </Link>
-        <RefreshDataButton variant="mobile-nav" />
       </div>
 
       {/* DESKTOP NAV */}
@@ -50,7 +57,12 @@ export default function BottomNav() {
         </div>
         
         <div className="flex items-center gap-2.5">
-          <RefreshDataButton variant="navbar" />
+          {isDataRoute && (
+            <>
+              <RefreshDataButton variant="navbar" />
+              <div className="h-5 w-px bg-slate-200 mx-0.5" aria-hidden="true" />
+            </>
+          )}
           <PWAInstallButton variant="navbar" />
           <Link to="/about" className="bg-slate-900 text-white px-4 py-2 rounded-md text-sm font-semibold hover:bg-slate-800 transition-colors">
             Apa itu SeatKA?

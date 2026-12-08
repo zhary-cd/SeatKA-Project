@@ -3,7 +3,7 @@ import { RefreshCw, Check } from 'lucide-react';
 import { triggerGlobalRefresh } from '../sheets';
 
 interface RefreshDataButtonProps {
-  variant?: 'navbar' | 'mobile-nav';
+  variant?: 'navbar' | 'floating';
 }
 
 export function RefreshDataButton({ variant = 'navbar' }: RefreshDataButtonProps) {
@@ -32,58 +32,79 @@ export function RefreshDataButton({ variant = 'navbar' }: RefreshDataButtonProps
     }, 650);
   };
 
-  if (variant === 'mobile-nav') {
+  if (variant === 'floating') {
     return (
+      <div className="md:hidden fixed bottom-21 right-4 z-30 flex items-center gap-2">
+        {(refreshing || done) && (
+          <span
+            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold shadow-md border whitespace-nowrap ${
+              done
+                ? 'bg-emerald-600 text-white border-emerald-500'
+                : 'bg-slate-900 text-white border-slate-700'
+            }`}
+          >
+            {done ? 'Data terbaru' : 'Memuat data...'}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={handleRefresh}
+          disabled={refreshing}
+          aria-label="Muat ulang data terbaru"
+          title="Muat ulang data terbaru"
+          className={`w-11 h-11 rounded-full flex items-center justify-center border shadow-lg transition-all active:scale-95 ${
+            done
+              ? 'bg-emerald-600 border-emerald-500 text-white shadow-emerald-600/25'
+              : refreshing
+              ? 'bg-slate-900 border-slate-700 text-white shadow-slate-900/25'
+              : 'bg-white/95 backdrop-blur-md border-slate-300 text-slate-700 hover:border-slate-900 hover:text-slate-900 shadow-slate-900/15'
+          }`}
+        >
+          {done ? (
+            <Check size={19} strokeWidth={2.5} />
+          ) : (
+            <RefreshCw
+              size={18}
+              strokeWidth={2.1}
+              className={refreshing ? 'animate-spin text-kai' : ''}
+            />
+          )}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="inline-flex items-center gap-2">
+      {done && (
+        <span className="text-[11px] font-semibold text-emerald-700 whitespace-nowrap">
+          Data terbaru
+        </span>
+      )}
       <button
         type="button"
         onClick={handleRefresh}
         disabled={refreshing}
         aria-label="Muat ulang data terbaru"
-        title="Muat ulang data terbaru"
-        className={`flex flex-col items-center gap-1.5 px-3 py-2 rounded-md transition-all text-sm font-medium ${
+        title="Muat ulang data terbaru dari database"
+        className={`w-9 h-9 rounded-full inline-flex items-center justify-center border transition-all ${
           done
-            ? 'text-emerald-600'
+            ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
             : refreshing
-            ? 'text-slate-900'
-            : 'text-slate-500 hover:text-slate-900 hover:bg-slate-50'
+            ? 'bg-slate-900 border-slate-900 text-white'
+            : 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-900 hover:border-slate-900 hover:text-white'
         }`}
       >
         {done ? (
-          <Check size={22} strokeWidth={2.3} />
+          <Check size={16} strokeWidth={2.4} />
         ) : (
           <RefreshCw
-            size={22}
-            strokeWidth={2}
+            size={15}
+            strokeWidth={2.1}
             className={refreshing ? 'animate-spin text-kai' : ''}
           />
         )}
-        <span className="text-[11px]">{done ? 'Terbaru' : 'Refresh'}</span>
       </button>
-    );
-  }
-
-  return (
-    <button
-      type="button"
-      onClick={handleRefresh}
-      disabled={refreshing}
-      aria-label="Muat ulang data terbaru"
-      title="Muat ulang data terbaru dari database"
-      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold border transition-colors ${
-        done
-          ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-          : 'bg-white border-slate-200 text-slate-700 hover:border-slate-900 hover:text-slate-900'
-      }`}
-    >
-      {done ? (
-        <Check size={14} className="shrink-0" />
-      ) : (
-        <RefreshCw
-          size={14}
-          className={`shrink-0 ${refreshing ? 'animate-spin text-kai' : ''}`}
-        />
-      )}
-      <span>{done ? 'Terbaru' : 'Refresh'}</span>
-    </button>
+    </div>
   );
 }
