@@ -40,6 +40,7 @@ const FACING_ENCODE: Record<FacingStatus, string> = {
 const FACING_DECODE: Record<string, FacingStatus> = {
   D: 'Depan',
   B: 'Belakang',
+  R: 'Depan',
   U: 'Belum Pasti',
 };
 

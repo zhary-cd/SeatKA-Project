@@ -1,14 +1,29 @@
 import { useState, useEffect } from 'react';
-import { 
-  Database, Clock, CheckCircle2, XCircle, 
-  ExternalLink, Loader2, Train, MessageSquare, 
-  LayoutGrid, Award, AtSign, ArrowUp, Trophy, 
+import {
+  Database, Clock, CheckCircle2, XCircle,
+  ExternalLink, Loader2, Train, MessageSquare,
+  LayoutGrid, AtSign, ArrowUp, Trophy,
   FileSpreadsheet, BellRing, Camera, CalendarDays,
   X, ChevronLeft, ChevronRight, ImageOff, Send,
-  ShieldCheck, ArrowUpRight
+  ShieldCheck, ArrowUpRight, BarChart3, PanelTop
 } from 'lucide-react';
-import { fetchSensusData, fetchUpdateLogData } from '../sheets';
-import type { SensusData, UpdateLogData } from '../sheets';
+import { Link } from 'react-router-dom';
+import {
+  fetchSensusData,
+  fetchUpdateLogData,
+  fetchKeretaData,
+  fetchStasiunData,
+  parseNomorKaList,
+  parseTipeRangkaianList,
+  SEATKA_REFRESH_EVENT,
+} from '../sheets';
+import type { SensusData, UpdateLogData, KeretaData } from '../sheets';
+import {
+  kategoriKursi,
+  matchKategoriRangkaian,
+  formatKelasRingkas,
+  isEksekutifClass,
+} from '../data';
 
 // =========================================================================
 // GANTI LINK SALURAN WHATSAPP DI SINI (atau atur VITE_WA_CHANNEL_URL)
@@ -58,13 +73,13 @@ function parsePhotoEvidenceList(raw: string): PhotoEvidenceItem[] {
 export default function Sensus() {
   const [activeTab, setActiveTab] = useState<'forum' | 'update' | 'stats' | 'pusat'>('forum');
   
-  // State Sensus
+  // State Sensus, Update Log & Database Master (Statistik)
   const [data, setData] = useState<SensusData[]>([]);
   const [loading, setLoading] = useState(true);
-
-  // State Update Log
   const [updates, setUpdates] = useState<UpdateLogData[]>([]);
   const [loadingUpdates, setLoadingUpdates] = useState(true);
+  const [keretaList, setKeretaList] = useState<KeretaData[]>([]);
+  const [stationCount, setStationCount] = useState(0);
 
   const [showScrollButton, setShowScrollButton] = useState(false);
   const [photoModal, setPhotoModal] = useState<ActivePhotoModal | null>(null);
@@ -80,34 +95,44 @@ export default function Sensus() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Fetch Data Sensus
+  // Fetch Data Sensus, Update Log, Daftar KA & Stasiun
   useEffect(() => {
-    const getData = async () => {
+    let active = true;
+    const loadAll = async (force = false) => {
+      if (force) {
+        setLoading(true);
+        setLoadingUpdates(true);
+      }
       try {
-        const res = await fetchSensusData();
-        setData(res);
+        const [sensusRes, updateRes, kaRes, stasiunRes] = await Promise.all([
+          fetchSensusData(force),
+          fetchUpdateLogData(force),
+          fetchKeretaData(force).catch(() => [] as KeretaData[]),
+          fetchStasiunData(force).catch(() => []),
+        ]);
+        if (active) {
+          setData(sensusRes);
+          setUpdates(updateRes);
+          setKeretaList(kaRes);
+          setStationCount(stasiunRes.length);
+        }
       } catch (err) {
         console.error(err);
       } finally {
-        setLoading(false);
+        if (active) {
+          setLoading(false);
+          setLoadingUpdates(false);
+        }
       }
     };
-    getData();
-  }, []);
 
-  // Fetch Data Update Log
-  useEffect(() => {
-    const getUpdateData = async () => {
-      try {
-        const res = await fetchUpdateLogData();
-        setUpdates(res);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoadingUpdates(false);
-      }
+    loadAll(false);
+    const onRefresh = () => loadAll(true);
+    window.addEventListener(SEATKA_REFRESH_EVENT, onRefresh);
+    return () => {
+      active = false;
+      window.removeEventListener(SEATKA_REFRESH_EVENT, onRefresh);
     };
-    getUpdateData();
   }, []);
 
   const isRejected = (status?: string) =>
@@ -131,6 +156,47 @@ export default function Sensus() {
     .map(username => ({ username, total: userCounts[username] }))
     .sort((a, b) => b.total - a.total)
     .slice(0, 10);
+
+  const classCoverage = kategoriKursi.map((kat) => ({
+    id: kat.id,
+    nama: formatKelasRingkas(kat.nama),
+    fullNama: kat.nama,
+    isEksekutif: kat.id.startsWith('eksekutif'),
+    count: keretaList.filter((ka) =>
+      matchKategoriRangkaian(ka.Tipe_Rangkaian || ka.Tipe_Kursi, kat)
+    ).length,
+  }));
+  const maxClassCount = Math.max(1, ...classCoverage.map((c) => c.count));
+
+  const windowBreakdown = visibleForumData.reduce(
+    (acc, item) => {
+      const w = (item.Keadaan_Jendela || '').toLowerCase();
+      if (w.includes('penuh') || w.includes('full')) acc.full += 1;
+      else if (w.includes('sebagian') || w.includes('partial')) acc.partial += 1;
+      else if (w) acc.blank += 1;
+      return acc;
+    },
+    { full: 0, partial: 0, blank: 0 }
+  );
+  const totalWindowReports = Math.max(
+    1,
+    windowBreakdown.full + windowBreakdown.partial + windowBreakdown.blank
+  );
+
+  const trainReportMap: Record<string, { name: string; nomor: string; total: number }> = {};
+  visibleForumData.forEach((item) => {
+    const nomor = (item.Nomor_Perjalanan || '').trim();
+    const nama = (item.Nama_Kereta || '').trim();
+    const key = nomor || nama;
+    if (!key) return;
+    if (!trainReportMap[key]) {
+      trainReportMap[key] = { name: nama || `KA ${nomor}`, nomor, total: 0 };
+    }
+    trainReportMap[key].total += 1;
+  });
+  const topReportedTrains = Object.values(trainReportMap)
+    .sort((a, b) => b.total - a.total)
+    .slice(0, 4);
 
   const getStatusUI = (status?: string) => {
     switch (status) {
@@ -349,30 +415,86 @@ export default function Sensus() {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {updates.map((update, idx) => (
-                    <div
-                      key={idx}
-                      className="bg-slate-50/80 hover:bg-slate-50 p-4 rounded-xl border border-slate-200 transition-colors"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                        <span className="text-[10px] font-bold text-kai bg-orange-100 px-2.5 py-1 rounded-md uppercase tracking-wider">
-                          {update.Tipe_Rangkaian || 'Update'}
-                        </span>
-                        <span className="text-xs text-slate-500 flex items-center gap-1 font-medium">
-                          <CalendarDays size={12} /> {update.Tanggal}
-                        </span>
+                  {updates.map((update, idx) => {
+                    const nomorList = parseNomorKaList(update.Nomor_KA);
+                    const tipeList = parseTipeRangkaianList(update.Tipe_Rangkaian);
+                    const hasTrainIdentity = Boolean(update.Nama_KA || nomorList.length > 0);
+                    const labelText = update.Label;
+                    const labelNorm = labelText.toLowerCase();
+                    const labelBadgeClass = labelNorm.includes('baru')
+                      ? 'text-emerald-700 bg-emerald-100'
+                      : labelNorm.includes('revisi') || labelNorm.includes('ganti')
+                      ? 'text-amber-800 bg-amber-100'
+                      : 'text-kai bg-orange-100';
+
+                    return (
+                      <div
+                        key={idx}
+                        className="bg-slate-50/80 hover:bg-slate-50 p-4 rounded-xl border border-slate-200 transition-colors"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                          {labelText ? (
+                            <span className={`text-[10px] font-bold px-2.5 py-1 rounded-md uppercase tracking-wider ${labelBadgeClass}`}>
+                              {labelText}
+                            </span>
+                          ) : tipeList.length > 0 ? (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {tipeList.map((kelas, kIdx) => {
+                                const exec = isEksekutifClass(kelas);
+                                return (
+                                  <span
+                                    key={kIdx}
+                                    className={`text-[10px] font-bold px-2.5 py-1 rounded-md uppercase tracking-wider ${
+                                      exec
+                                        ? 'text-blue-700 bg-blue-100'
+                                        : 'text-kai bg-orange-100'
+                                    }`}
+                                  >
+                                    {formatKelasRingkas(kelas)}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <span className="text-[10px] font-bold text-kai bg-orange-100 px-2.5 py-1 rounded-md uppercase tracking-wider">
+                              {hasTrainIdentity ? 'Update Denah' : 'Pengumuman'}
+                            </span>
+                          )}
+                          {update.Tanggal && (
+                            <span className="text-xs text-slate-500 flex items-center gap-1 font-medium">
+                              <CalendarDays size={12} /> {update.Tanggal}
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="font-bold text-slate-900 text-sm sm:text-base">
+                          {update.Nama_KA || (nomorList.length > 0 ? `Update KA ${nomorList.join(', ')}` : 'Pembaruan SeatKA')}
+                          {update.Nama_KA && nomorList.length > 0 && (
+                            <span className="text-xs sm:text-sm font-normal text-slate-500 ml-1">
+                              (KA {nomorList.join(', ')})
+                            </span>
+                          )}
+                        </h3>
+                        {update.Keterangan && (
+                          <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
+                            {update.Keterangan}
+                          </p>
+                        )}
+                        {nomorList.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 mt-3 pt-2.5 border-t border-slate-200/70">
+                            {nomorList.map((no) => (
+                              <Link
+                                key={no}
+                                to={`/seatmap/${no}`}
+                                className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-slate-700 bg-white border border-slate-200 hover:border-slate-900 px-2.5 py-1 rounded-md transition-colors"
+                              >
+                                KA {no} <ArrowUpRight size={11} />
+                              </Link>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      <h3 className="font-bold text-slate-900 text-sm sm:text-base">
-                        {update.Nama_KA}{' '}
-                        <span className="text-xs sm:text-sm font-normal text-slate-500">
-                          ({update.Nomor_KA})
-                        </span>
-                      </h3>
-                      <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
-                        {update.Keterangan}
-                      </p>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -381,22 +503,122 @@ export default function Sensus() {
 
         {/* ================= TAB 3: STATISTIK & LEADERBOARD ================= */}
         {activeTab === 'stats' && (
-          <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="space-y-4">
+          <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+            <div className="space-y-5">
+              {/* Cakupan Kelas Rangkaian di Database */}
               <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-                <h3 className="font-bold text-slate-900 mb-4 flex items-center gap-2">
-                  <Award className="text-kai" size={20} /> Ringkasan Data
-                </h3>
-                <div className="space-y-3">
-                  <div className="flex justify-between items-center p-4 bg-slate-50 rounded-xl border border-slate-100">
-                    <span className="text-sm text-slate-600 font-medium">Total Laporan Masuk</span>
-                    <span className="text-2xl font-extrabold text-slate-900">{totalLaporan}</span>
-                  </div>
-                  <div className="flex justify-between items-center p-4 bg-emerald-50 rounded-xl border border-emerald-100">
-                    <span className="text-sm text-emerald-700 font-medium">Telah Disetujui</span>
-                    <span className="text-2xl font-extrabold text-emerald-800">{totalApproved}</span>
-                  </div>
+                <div className="flex items-center justify-between gap-2 mb-4">
+                  <h3 className="font-bold text-slate-900 flex items-center gap-2">
+                    <BarChart3 className="text-kai" size={19} /> Cakupan Kelas Rangkaian
+                  </h3>
+                  <span className="text-[11px] font-mono font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
+                    {keretaList.length} KA · {stationCount} Stasiun
+                  </span>
                 </div>
+
+                <div className="space-y-3">
+                  {classCoverage.map((item) => {
+                    const widthPct =
+                      item.count > 0
+                        ? Math.max(12, Math.round((item.count / maxClassCount) * 100))
+                        : 0;
+                    return (
+                      <Link
+                        key={item.id}
+                        to={`/kategori/${item.id}`}
+                        className="block group"
+                      >
+                        <div className="flex items-center justify-between text-xs mb-1">
+                          <span
+                            className={`font-bold group-hover:underline ${
+                              item.isEksekutif ? 'text-blue-700' : 'text-slate-800'
+                            }`}
+                          >
+                            {item.nama}
+                          </span>
+                          <span
+                            className={`font-mono font-bold ${
+                              item.count > 0 ? 'text-slate-700' : 'text-amber-600'
+                            }`}
+                          >
+                            {item.count > 0 ? `${item.count} KA` : 'Belum Ada'}
+                          </span>
+                        </div>
+                        <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                          {item.count > 0 && (
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                item.isEksekutif ? 'bg-blue-600' : 'bg-kai'
+                              }`}
+                              style={{ width: `${widthPct}%` }}
+                            />
+                          )}
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Proporsi Kondisi Jendela & KA Teraktif */}
+              <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
+                <div>
+                  <h3 className="font-bold text-slate-900 mb-3 flex items-center gap-2 text-sm">
+                    <PanelTop className="text-kai" size={17} /> Sebaran Kondisi Jendela Masuk
+                  </h3>
+                  {visibleForumData.length === 0 ? (
+                    <p className="text-xs text-slate-400 italic">Belum ada data laporan masuk.</p>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div className="bg-orange-50/70 border border-orange-200 rounded-xl p-2.5">
+                        <span className="text-lg font-extrabold text-kai block">
+                          {Math.round((windowBreakdown.full / totalWindowReports) * 100)}%
+                        </span>
+                        <span className="text-[11px] font-semibold text-slate-600">Penuh ({windowBreakdown.full})</span>
+                      </div>
+                      <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-2.5">
+                        <span className="text-lg font-extrabold text-amber-700 block">
+                          {Math.round((windowBreakdown.partial / totalWindowReports) * 100)}%
+                        </span>
+                        <span className="text-[11px] font-semibold text-slate-600">Partial ({windowBreakdown.partial})</span>
+                      </div>
+                      <div className="bg-slate-100 border border-slate-200 rounded-xl p-2.5">
+                        <span className="text-lg font-extrabold text-slate-700 block">
+                          {Math.round((windowBreakdown.blank / totalWindowReports) * 100)}%
+                        </span>
+                        <span className="text-[11px] font-semibold text-slate-600">Blank ({windowBreakdown.blank})</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {topReportedTrains.length > 0 && (
+                  <div className="pt-4 border-t border-slate-100">
+                    <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2.5">
+                      KA Paling Sering Dilaporkan
+                    </h4>
+                    <div className="space-y-2">
+                      {topReportedTrains.map((t, idx) => (
+                        <div
+                          key={idx}
+                          className="flex items-center justify-between text-xs bg-slate-50 border border-slate-200/70 px-3 py-2 rounded-lg"
+                        >
+                          <span className="font-bold text-slate-800 truncate">
+                            {t.name}{' '}
+                            {t.nomor && (
+                              <span className="font-mono font-normal text-slate-500">
+                                (KA {t.nomor})
+                              </span>
+                            )}
+                          </span>
+                          <span className="font-mono font-bold text-kai shrink-0 ml-2">
+                            {t.total}x
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -406,7 +628,7 @@ export default function Sensus() {
               </h3>
               
               {leaderboard.length === 0 ? (
-                <p className="text-sm text-slate-500 text-center py-6">Belum ada data relawan.</p>
+                <p className="text-sm text-slate-500 text-center py-6">Belum ada data relawan aktif.</p>
               ) : (
                 <div className="space-y-3">
                   {leaderboard.map((user, idx) => (
@@ -454,11 +676,11 @@ export default function Sensus() {
                 <div className="bg-slate-50 border border-slate-100 rounded-xl p-3.5 mb-6 space-y-2 text-xs text-slate-600">
                   <div className="flex items-center gap-2">
                     <CheckCircle2 size={14} className="text-kai shrink-0" />
-                    <span>Catat nama/nomor KA, gerbong, &amp; nomor kursi</span>
+                    <span>Terbuka untuk semua kelas (Eko PSO, Premium, SSNG, &amp; Eksekutif)</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <CheckCircle2 size={14} className="text-kai shrink-0" />
-                    <span>Lampirkan foto bukti posisi jendela/hadap kursi</span>
+                    <span>Lampirkan foto posisi jendela &amp; sisi kolom A/D (untuk kelas searah laju cukup info jendela &amp; sisi)</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <CheckCircle2 size={14} className="text-kai shrink-0" />

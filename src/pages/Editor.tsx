@@ -26,6 +26,7 @@ import {
   Eye,
   EyeOff,
   ArrowLeft,
+  Layers,
 } from 'lucide-react';
 import type {
   CarLayout,
@@ -45,6 +46,59 @@ type BrushAction =
   | { kind: 'facing'; value: FacingStatus }
   | { kind: 'remove' }
   | { kind: 'restore' };
+
+interface CarTemplateSpec {
+  id: string;
+  label: string;
+  cols: string[];
+  rows: number;
+  facingMode: 'split-half' | 'alternating' | 'forward';
+}
+
+const CAR_TEMPLATES: CarTemplateSpec[] = [
+  {
+    id: 'ekonomi-pso',
+    label: 'Ekonomi PSO (3-2 · 22 Baris)',
+    cols: ['A', 'B', 'C', 'D', 'E'],
+    rows: 22,
+    facingMode: 'alternating',
+  },
+  {
+    id: 'ekonomi-premium',
+    label: 'Ekonomi Premium (2-2 · 20 Baris)',
+    cols: ['A', 'B', 'C', 'D'],
+    rows: 20,
+    facingMode: 'split-half',
+  },
+  {
+    id: 'ekonomi-new-gen-modifikasi',
+    label: 'Ekonomi New Gen Modifikasi (2-2 · 18 Baris)',
+    cols: ['A', 'B', 'C', 'D'],
+    rows: 18,
+    facingMode: 'forward',
+  },
+  {
+    id: 'ekonomi-ssng',
+    label: 'Ekonomi New Gen SSNG (2-2 · 18 Baris)',
+    cols: ['A', 'B', 'C', 'D'],
+    rows: 18,
+    facingMode: 'forward',
+  },
+  {
+    id: 'eksekutif-biru-muda',
+    label: 'Eksekutif Biru Muda (2-2 · 13 Baris)',
+    cols: ['A', 'B', 'C', 'D'],
+    rows: 13,
+    facingMode: 'forward',
+  },
+  {
+    id: 'eksekutif-ssng',
+    label: 'Eksekutif New Gen SSNG (2-2 · 13 Baris)',
+    cols: ['A', 'B', 'C', 'D'],
+    rows: 13,
+    facingMode: 'forward',
+  },
+];
 
 const EDITOR_SESSION_KEY = 'seatka_editor_session';
 
@@ -134,7 +188,7 @@ export default function Editor() {
           onSubmit={handleUnlock}
           className="max-w-sm w-full bg-white border border-slate-200 rounded-2xl p-6 shadow-md"
         >
-          <div className="w-12 h-12 rounded-xl bg-slate-900 text-[#F58220] flex items-center justify-center mx-auto mb-4 shadow-sm">
+          <div className="w-12 h-12 rounded-xl bg-slate-900 text-kai flex items-center justify-center mx-auto mb-4 shadow-sm">
             <Lock size={22} />
           </div>
           <h1 className="text-lg font-extrabold text-slate-900 text-center mb-1">
@@ -155,7 +209,7 @@ export default function Editor() {
               placeholder="Masukkan PIN..."
               autoComplete="current-password"
               autoFocus
-              className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 pr-10 text-sm font-semibold text-slate-900 focus:ring-2 focus:ring-[#F58220] focus:border-[#F58220] outline-none"
+              className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 pr-10 text-sm font-semibold text-slate-900 focus:ring-2 focus:ring-kai focus:border-kai outline-none"
             />
             <button
               type="button"
@@ -241,6 +295,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
   // Paste JSON Modal
   const [showImportModal, setShowImportModal] = useState(false);
   const [jsonInput, setJsonInput] = useState('');
+  const [selectedTemplateId, setSelectedTemplateId] = useState(CAR_TEMPLATES[0].id);
 
   useEffect(() => {
     const getKA = async () => {
@@ -298,6 +353,17 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
         stations: ruteStasiun,
         tipeRangkaian: ka.Tipe_Rangkaian || ka.Tipe_Kursi || '',
       });
+      const tipeLower = (ka.Tipe_Rangkaian || ka.Tipe_Kursi || '').toLowerCase();
+      const matchedTpl = CAR_TEMPLATES.find((t) => {
+        if (t.id === 'ekonomi-pso') return tipeLower.includes('pso');
+        if (t.id === 'ekonomi-premium') return tipeLower.includes('premium');
+        if (t.id === 'ekonomi-new-gen-modifikasi') return tipeLower.includes('modifikasi') || tipeLower.includes('retrofit');
+        if (t.id === 'ekonomi-ssng') return tipeLower.includes('ekonomi') && tipeLower.includes('ssng');
+        if (t.id === 'eksekutif-ssng') return tipeLower.includes('eksekutif') && tipeLower.includes('ssng');
+        if (t.id === 'eksekutif-biru-muda') return tipeLower.includes('eksekutif') && !tipeLower.includes('ssng');
+        return false;
+      });
+      if (matchedTpl) setSelectedTemplateId(matchedTpl.id);
       setTrainset([]);
       setIncludeTrainset(false);
       setCars([]);
@@ -568,8 +634,86 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
     if (type === 'Pembangkit') name = 'Pembangkit';
     if (type === 'Makan') name = 'Kereta Makan';
     if (type === 'Bagasi') name = 'Bagasi';
+    if (type === 'BelumTersedia') {
+      const existingCount = trainset.filter((t) => t.type === 'BelumTersedia').length;
+      name = `Eksekutif ${existingCount + 1}`;
+    }
     setIncludeTrainset(true);
     setTrainset((prev) => [...prev, { type, name }]);
+  };
+
+  const renameTrainsetItem = (index: number, nextName: string) => {
+    setTrainset((prev) =>
+      prev.map((item, idx) => (idx === index ? { ...item, name: nextName } : item))
+    );
+  };
+
+  const applyCarTemplate = (templateId: string, createNew = false) => {
+    const tpl = CAR_TEMPLATES.find((t) => t.id === templateId);
+    if (!tpl) return;
+
+    const newItems: Record<string, SeatItem> = {};
+    for (let rowNum = 1; rowNum <= tpl.rows; rowNum += 1) {
+      let facing: FacingStatus = 'Depan';
+      if (tpl.facingMode === 'split-half') {
+        facing = rowNum <= Math.ceil(tpl.rows / 2) ? 'Depan' : 'Belakang';
+      } else if (tpl.facingMode === 'alternating') {
+        facing = rowNum % 2 === 1 ? 'Depan' : 'Belakang';
+      }
+
+      tpl.cols.forEach((col) => {
+        const id = `${rowNum}${col}`;
+        newItems[id] = { id, window: 'Full', facing };
+      });
+    }
+
+    if (!activeCar || createNew) {
+      const existingNums = cars.map((c) => {
+        const m = c.id.match(/^P(\d+)$/);
+        return m ? parseInt(m[1], 10) : 0;
+      });
+      const nextNum = Math.max(cars.length, ...existingNums, 0) + 1;
+      const newId = `P${nextNum}`;
+      const newName = `Gerbong ${nextNum}`;
+      const newCar: CarLayout = {
+        id: newId,
+        name: newName,
+        rows: tpl.rows,
+        cols: [...tpl.cols],
+        reverse: false,
+        items: newItems,
+      };
+      setCars((prev) => [...prev, newCar]);
+      setActiveCarId(newId);
+      setColsInput(tpl.cols.join(''));
+      setRowsInput(tpl.rows);
+      setIsReverse(false);
+      setSelectedSeatId(null);
+      if (includeTrainset) {
+        setTrainset((prev) => [...prev, { type: 'Kursi', name: newName, carId: newId }]);
+      }
+      showToast(`Template "${tpl.label}" ditambahkan sebagai ${newName}.`);
+      return;
+    }
+
+    setCars((prev) =>
+      prev.map((c) =>
+        c.id === activeCar.id
+          ? {
+              ...c,
+              rows: tpl.rows,
+              cols: [...tpl.cols],
+              reverse: false,
+              items: newItems,
+            }
+          : c
+      )
+    );
+    setColsInput(tpl.cols.join(''));
+    setRowsInput(tpl.rows);
+    setIsReverse(false);
+    setSelectedSeatId(null);
+    showToast(`Template "${tpl.label}" diterapkan ke ${activeCar.name}.`);
   };
 
   const removeTrainset = (index: number) => {
@@ -652,7 +796,8 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
     if (type === 'Makan') return <Utensils size={12} className="text-emerald-600" />;
     if (type === 'Pembangkit') return <Zap size={12} className="text-amber-600" />;
     if (type === 'Bagasi') return <Package size={12} className="text-sky-600" />;
-    return <Box size={12} className="text-[#F58220]" />;
+    if (type === 'BelumTersedia') return <HelpCircle size={12} className="text-amber-500" />;
+    return <Box size={12} className="text-kai" />;
   };
 
   return (
@@ -680,7 +825,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
         <div className="flex flex-col lg:flex-row lg:items-center justify-between mb-6 gap-4 bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
           <div>
             <h1 className="text-xl font-extrabold text-slate-900 flex items-center gap-2">
-              <Settings className="text-[#F58220]" /> Master Editor Denah Kursi
+              <Settings className="text-kai" /> Master Editor Denah Kursi
             </h1>
             <p className="text-xs text-slate-500 mt-1">
               Format Ringkas v2:{' '}
@@ -742,7 +887,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
               <select
                 value={selectedKA}
                 onChange={(e) => handleImportKA(e.target.value)}
-                className="w-full border border-orange-300 bg-white p-2.5 rounded-lg text-sm font-medium focus:ring-2 focus:ring-[#F58220] outline-none"
+                className="w-full border border-orange-300 bg-white p-2.5 rounded-lg text-sm font-medium focus:ring-2 focus:ring-kai outline-none"
               >
                 <option value="">-- Pilih Nomor KA --</option>
                 {daftarKA.map((ka, idx) => (
@@ -774,7 +919,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                 type="text"
                 value={trainMeta.nomorKa}
                 onChange={(e) => setTrainMeta({ ...trainMeta, nomorKa: e.target.value })}
-                className="w-full border border-slate-200 bg-slate-50 p-2 rounded mb-2 text-sm focus:border-[#F58220] outline-none"
+                className="w-full border border-slate-200 bg-slate-50 p-2 rounded mb-2 text-sm focus:border-kai outline-none"
               />
 
               <label className="block text-[11px] font-bold text-slate-500 mb-1">Nama KA</label>
@@ -782,7 +927,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                 type="text"
                 value={trainMeta.namaKa}
                 onChange={(e) => setTrainMeta({ ...trainMeta, namaKa: e.target.value })}
-                className="w-full border border-slate-200 bg-slate-50 p-2 rounded mb-2 text-sm focus:border-[#F58220] outline-none"
+                className="w-full border border-slate-200 bg-slate-50 p-2 rounded mb-2 text-sm focus:border-kai outline-none"
               />
 
               <label className="block text-[11px] font-bold text-slate-500 mb-1">Tipe Rangkaian</label>
@@ -791,7 +936,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                 placeholder="mis. Ekonomi Premium"
                 value={trainMeta.tipeRangkaian}
                 onChange={(e) => setTrainMeta({ ...trainMeta, tipeRangkaian: e.target.value })}
-                className="w-full border border-slate-200 bg-slate-50 p-2 rounded mb-2 text-sm focus:border-[#F58220] outline-none"
+                className="w-full border border-slate-200 bg-slate-50 p-2 rounded mb-2 text-sm focus:border-kai outline-none"
               />
 
               <label className="block text-[11px] font-bold text-slate-500 mb-1">Relasi</label>
@@ -799,7 +944,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                 type="text"
                 value={trainMeta.relasi}
                 onChange={(e) => setTrainMeta({ ...trainMeta, relasi: e.target.value })}
-                className="w-full border border-slate-200 bg-slate-50 p-2 rounded mb-2 text-sm focus:border-[#F58220] outline-none"
+                className="w-full border border-slate-200 bg-slate-50 p-2 rounded mb-2 text-sm focus:border-kai outline-none"
               />
 
               <label className="block text-[11px] font-bold text-slate-500 mb-1">
@@ -808,7 +953,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
               <textarea
                 value={trainMeta.stations}
                 onChange={(e) => setTrainMeta({ ...trainMeta, stations: e.target.value })}
-                className="w-full border border-slate-200 bg-slate-50 p-2 rounded text-sm resize-none focus:border-[#F58220] outline-none"
+                className="w-full border border-slate-200 bg-slate-50 p-2 rounded text-sm resize-none focus:border-kai outline-none"
                 rows={2}
               />
             </div>
@@ -846,7 +991,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                   <button
                     type="button"
                     onClick={syncTrainsetFromCars}
-                    className="text-[11px] font-bold bg-white border border-slate-300 text-slate-700 hover:border-[#F58220] hover:text-[#F58220] px-3 py-1.5 rounded-lg transition-colors"
+                    className="text-[11px] font-bold bg-white border border-slate-300 text-slate-700 hover:border-kai hover:text-kai px-3 py-1.5 rounded-lg transition-colors"
                   >
                     + Aktifkan Susunan Rangkaian
                   </button>
@@ -884,6 +1029,14 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                     </button>
                     <button
                       type="button"
+                      onClick={() => addNonPassenger('BelumTersedia')}
+                      className="text-[11px] bg-slate-50 border border-dashed border-slate-300 text-slate-600 hover:bg-slate-100 px-2 py-1.5 rounded flex items-center gap-1 font-medium"
+                      title="Tambahkan gerbong penumpang yang belum ada sensusnya (mis. Eksekutif)"
+                    >
+                      <HelpCircle size={12} className="text-amber-500" /> + Kursi (Belum Sensus)
+                    </button>
+                    <button
+                      type="button"
                       onClick={syncTrainsetFromCars}
                       className="text-[11px] bg-orange-100 border border-orange-200 text-orange-700 hover:bg-orange-200 px-2.5 py-1.5 rounded flex items-center gap-1 font-bold"
                     >
@@ -906,16 +1059,29 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                               setSelectedSeatId(null);
                             }
                           }}
-                          className={`text-xs flex items-center justify-between p-2 rounded-lg border ${
+                          className={`text-xs flex items-center justify-between gap-2 p-2 rounded-lg border ${
                             ts.type === 'Kursi'
                               ? ts.carId === activeCar?.id
                                 ? 'bg-orange-50 border-orange-300 cursor-pointer'
                                 : 'bg-white border-slate-200 cursor-pointer hover:border-slate-300'
+                              : ts.type === 'BelumTersedia'
+                              ? 'bg-slate-50 border-dashed border-slate-300'
                               : 'bg-slate-100 border-slate-200'
                           }`}
                         >
-                          <span className="font-bold flex items-center gap-2">
-                            {getTsIcon(ts.type)} {ts.name}
+                          <span className="font-bold flex items-center gap-2 min-w-0 flex-1">
+                            {getTsIcon(ts.type)}
+                            {ts.type === 'BelumTersedia' ? (
+                              <input
+                                type="text"
+                                value={ts.name}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={(e) => renameTrainsetItem(i, e.target.value)}
+                                className="w-full bg-white border border-slate-200 rounded px-1.5 py-0.5 text-[11px] font-bold text-slate-700 outline-none focus:border-kai"
+                              />
+                            ) : (
+                              <span className="truncate">{ts.name}</span>
+                            )}
                           </span>
 
                           <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
@@ -957,18 +1123,38 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
           <div className="xl:col-span-6">
             <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm h-full">
               {!activeCar ? (
-                <div className="h-full min-h-[420px] flex flex-col items-center justify-center text-slate-400 text-center px-4">
+                <div className="h-full min-h-105 flex flex-col items-center justify-center text-slate-400 text-center px-4">
                   <Box size={48} className="mb-3 opacity-20" />
                   <p className="font-medium text-slate-600">Belum ada gerbong penumpang.</p>
                   <p className="text-xs mt-1 mb-4">
-                    Tambah gerbong langsung atau klik &quot;Muat Denah Tersimpan&quot; untuk mulai mengedit.
+                    Pilih template sarana cepat di bawah, tambah gerbong manual, atau klik &quot;Muat Denah Tersimpan&quot;.
                   </p>
+                  <div className="flex flex-col sm:flex-row items-center gap-2 mb-3 w-full max-w-md">
+                    <select
+                      value={selectedTemplateId}
+                      onChange={(e) => setSelectedTemplateId(e.target.value)}
+                      className="w-full border border-slate-200 bg-slate-50 p-2 rounded-lg text-xs font-semibold text-slate-700 outline-none focus:border-kai"
+                    >
+                      {CAR_TEMPLATES.map((tpl) => (
+                        <option key={tpl.id} value={tpl.id}>
+                          {tpl.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => applyCarTemplate(selectedTemplateId)}
+                      className="w-full sm:w-auto shrink-0 bg-slate-900 text-white text-xs font-bold px-3.5 py-2 rounded-lg hover:bg-slate-800 transition-colors inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Layers size={14} /> Pakai Template
+                    </button>
+                  </div>
                   <button
                     type="button"
                     onClick={addCar}
-                    className="bg-[#F58220] text-white text-xs font-bold px-4 py-2.5 rounded-xl hover:bg-[#d97318] transition-colors inline-flex items-center gap-1.5 shadow-sm"
+                    className="bg-kai text-white text-xs font-bold px-4 py-2.5 rounded-xl hover:bg-[#d97318] transition-colors inline-flex items-center gap-1.5 shadow-sm"
                   >
-                    <Plus size={15} /> Tambah Gerbong 1
+                    <Plus size={15} /> Tambah Gerbong 1 Kosong
                   </button>
                 </div>
               ) : (
@@ -996,7 +1182,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                       <button
                         type="button"
                         onClick={addCar}
-                        className="px-2.5 py-1.5 text-xs font-bold rounded-full whitespace-nowrap bg-orange-50 text-[#F58220] border border-orange-200 hover:bg-orange-100 inline-flex items-center gap-1"
+                        className="px-2.5 py-1.5 text-xs font-bold rounded-full whitespace-nowrap bg-orange-50 text-kai border border-orange-200 hover:bg-orange-100 inline-flex items-center gap-1"
                         title="Tambah gerbong baru"
                       >
                         <Plus size={13} /> Gerbong
@@ -1007,7 +1193,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                         type="text"
                         value={activeCar.name}
                         onChange={(e) => renameActiveCar(e.target.value)}
-                        className="w-28 border border-slate-200 bg-slate-50 px-2 py-1 rounded text-xs font-semibold text-slate-700 outline-none focus:border-[#F58220]"
+                        className="w-28 border border-slate-200 bg-slate-50 px-2 py-1 rounded text-xs font-semibold text-slate-700 outline-none focus:border-kai"
                         title="Ubah nama gerbong"
                       />
                       <button
@@ -1030,9 +1216,44 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                     </div>
                   </div>
 
+                  {/* TEMPLATE SARANA CEPAT */}
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 mb-3 flex flex-col sm:flex-row sm:items-center gap-2">
+                    <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5 shrink-0">
+                      <Layers size={13} className="text-kai" /> Template:
+                    </span>
+                    <select
+                      value={selectedTemplateId}
+                      onChange={(e) => setSelectedTemplateId(e.target.value)}
+                      className="flex-1 border border-slate-300 bg-white px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 outline-none focus:border-kai"
+                    >
+                      {CAR_TEMPLATES.map((tpl) => (
+                        <option key={tpl.id} value={tpl.id}>
+                          {tpl.label}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => applyCarTemplate(selectedTemplateId, false)}
+                        className="bg-slate-900 text-white px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-slate-800 transition-colors"
+                      >
+                        Terapkan
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyCarTemplate(selectedTemplateId, true)}
+                        className="bg-orange-50 text-kai border border-orange-200 px-2.5 py-1.5 rounded-lg text-xs font-bold hover:bg-orange-100 transition-colors inline-flex items-center gap-1"
+                        title="Buat gerbong baru dari template ini"
+                      >
+                        <Plus size={13} /> Gerbong Baru
+                      </button>
+                    </div>
+                  </div>
+
                   {/* GENERATOR BARIS & KOLOM */}
                   <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 mb-4 flex flex-wrap items-end gap-2.5">
-                    <div className="flex-1 min-w-[90px]">
+                    <div className="flex-1 min-w-22.5">
                       <label className="block text-[10px] font-bold text-slate-500 mb-1">
                         Huruf Kolom
                       </label>
@@ -1097,7 +1318,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                   <div className="bg-orange-50/60 border border-orange-200 rounded-xl p-3 mb-4 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-                        <Paintbrush size={13} className="text-[#F58220]" /> Mode Edit:
+                        <Paintbrush size={13} className="text-kai" /> Mode Edit:
                       </span>
                       <div className="flex bg-white border border-slate-200 p-0.5 rounded-lg">
                         <button
@@ -1116,7 +1337,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                           onClick={() => setEditorMode('paint')}
                           className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors ${
                             editorMode === 'paint'
-                              ? 'bg-[#F58220] text-white'
+                              ? 'bg-kai text-white'
                               : 'text-slate-500 hover:text-slate-800'
                           }`}
                         >
@@ -1148,7 +1369,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                               className={`px-2 py-1 rounded text-[11px] font-semibold border transition-colors ${
                                 active
                                   ? 'bg-slate-900 text-white border-slate-900'
-                                  : 'bg-white text-slate-700 border-slate-200 hover:border-[#F58220]'
+                                  : 'bg-white text-slate-700 border-slate-200 hover:border-kai'
                               }`}
                             >
                               {item.label}
@@ -1160,7 +1381,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                   </div>
 
                   {/* DENAH KURSI INTERAKTIF */}
-                  <div className="bg-slate-100 border-4 border-slate-300 rounded-2xl p-4 overflow-x-auto flex justify-center min-h-[300px]">
+                  <div className="bg-slate-100 border-4 border-slate-300 rounded-2xl p-4 overflow-x-auto flex justify-center min-h-75">
                     <div className="flex flex-col gap-1.5">
                       {Array.from({ length: activeCar.rows }).map((_, visualRowIndex) => {
                         const actualRowNum = activeCar.reverse
@@ -1207,7 +1428,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                                       onClick={() => handleSeatClick(seatId)}
                                       className={`w-10 h-10 md:w-11 md:h-11 rounded-md border-2 flex flex-col items-center justify-center font-mono text-[11px] transition-all relative ${
                                         selectedSeatId === seatId && editorMode === 'select'
-                                          ? 'ring-2 ring-[#F58220] ring-offset-1 z-10'
+                                          ? 'ring-2 ring-kai ring-offset-1 z-10'
                                           : ''
                                       } ${
                                         seat.window === 'Full'
@@ -1288,7 +1509,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                             name="window"
                             checked={activeCar.items[selectedSeatId].window === w}
                             onChange={() => updateSeat('window', w)}
-                            className="accent-[#F58220]"
+                            className="accent-kai"
                           />
                           {w === 'Full'
                             ? 'Jendela Full'
@@ -1309,7 +1530,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                           name="facing"
                           checked={activeCar.items[selectedSeatId].facing === 'Depan'}
                           onChange={() => updateSeat('facing', 'Depan')}
-                          className="accent-[#F58220]"
+                          className="accent-kai"
                         />
                         Menghadap Depan
                       </label>
@@ -1319,7 +1540,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                           name="facing"
                           checked={activeCar.items[selectedSeatId].facing === 'Belakang'}
                           onChange={() => updateSeat('facing', 'Belakang')}
-                          className="accent-[#F58220]"
+                          className="accent-kai"
                         />
                         Menghadap Belakang
                       </label>
@@ -1447,7 +1668,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                 onChange={(e) => setJsonInput(e.target.value)}
                 rows={7}
                 placeholder='Tempel JSON denah lama atau baru di sini untuk diedit / dikompres...'
-                className="w-full border border-slate-200 bg-slate-50 p-3 rounded-lg text-xs font-mono focus:border-[#F58220] outline-none"
+                className="w-full border border-slate-200 bg-slate-50 p-3 rounded-lg text-xs font-mono focus:border-kai outline-none"
               />
               <div className="flex justify-end gap-2 mt-3">
                 <button
@@ -1460,7 +1681,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                 <button
                   type="button"
                   onClick={handleParsePastedJson}
-                  className="px-4 py-2 text-xs font-bold text-white bg-[#F58220] rounded-lg hover:bg-[#d97318]"
+                  className="px-4 py-2 text-xs font-bold text-white bg-kai rounded-lg hover:bg-[#d97318]"
                 >
                   Muat ke Editor
                 </button>

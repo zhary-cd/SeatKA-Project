@@ -1,6 +1,8 @@
 import { Home, Search, ClipboardList } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { PWAInstallButton } from './PWAInstallButton';
+import { SeatKALogo } from './SeatKALogo';
+import { RefreshDataButton } from './RefreshDataButton';
 
 export default function BottomNav() {
   const location = useLocation();
@@ -15,7 +17,7 @@ export default function BottomNav() {
   return (
     <>
       {/* MOBILE NAV */}
-      <div className="md:hidden fixed bottom-0 w-full bg-white border-t border-slate-200 flex justify-around items-center h-[68px] z-50">
+      <div className="md:hidden fixed bottom-0 w-full bg-white border-t border-slate-200 flex justify-around items-center h-17 z-50">
         <Link to="/" className={navItemClass('/')}>
           <Home size={22} strokeWidth={location.pathname === '/' ? 2.5 : 2} />
           <span className="text-[11px]">Beranda</span>
@@ -28,13 +30,17 @@ export default function BottomNav() {
           <ClipboardList size={22} strokeWidth={location.pathname === '/sensus' ? 2.5 : 2} />
           <span className="text-[11px]">Sensus</span>
         </Link>
+        <RefreshDataButton variant="mobile-nav" />
       </div>
 
       {/* DESKTOP NAV */}
       <div className="hidden md:flex fixed top-0 w-full bg-white border-b border-slate-200 justify-between items-center px-8 h-16 z-50">
         <div className="flex items-center gap-8">
-          <Link to="/" className="text-xl font-extrabold text-slate-900 tracking-tighter">
-            SeatKA<span className="text-[#F58220]">.</span>
+          <Link to="/" className="flex items-center gap-2.5">
+            <SeatKALogo variant="badge" />
+            <span className="text-xl font-extrabold text-slate-900 tracking-tighter">
+              Seat<span className="text-kai">KA</span>
+            </span>
           </Link>
           <div className="flex gap-2">
             <Link to="/" className={navItemClass('/')}>Beranda</Link>
@@ -43,7 +49,8 @@ export default function BottomNav() {
           </div>
         </div>
         
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
+          <RefreshDataButton variant="navbar" />
           <PWAInstallButton variant="navbar" />
           <Link to="/about" className="bg-slate-900 text-white px-4 py-2 rounded-md text-sm font-semibold hover:bg-slate-800 transition-colors">
             Apa itu SeatKA?

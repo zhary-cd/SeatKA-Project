@@ -21,6 +21,8 @@ export interface KeretaData {
   Nomor_KA: string;
   Tipe_Kursi: string;
   Tipe_Rangkaian?: string;
+  Rangkaian_Ekonomi?: string;
+  Rangkaian_Eksekutif?: string;
   Kode_Keberangkatan: string;
   Kode_Tujuan: string;
   Rute_Stasiun: string;
@@ -45,12 +47,14 @@ export interface SensusData {
   Dokumentasi: string;
   Username_Instagram: string;
   Status_Review?: 'Pending' | 'Disetujui' | 'Ditolak';
+  Note_Moderasi?: string;
 }
 
 export interface UpdateLogData {
   Tanggal: string;
   Nama_KA: string;
   Nomor_KA: string;
+  Label: string;
   Tipe_Rangkaian: string;
   Keterangan: string;
 }
@@ -65,7 +69,7 @@ interface CacheEntry<T> {
   data: T;
 }
 
-const CACHE_PREFIX = 'seatka_cache_v1_';
+const CACHE_PREFIX = 'seatka_cache_v2_';
 const memoryCache = new Map<string, CacheEntry<unknown>>();
 const inflightRequests = new Map<string, Promise<unknown>>();
 
@@ -100,11 +104,41 @@ function writeStorageCache<T>(key: string, data: T): void {
   }
 }
 
-async function fetchCsvWithTimeout<T>(url: string, timeoutMs = 9000): Promise<T[]> {
+export const SEATKA_REFRESH_EVENT = 'seatka:force-refresh';
+let forceGasRefreshUntil = 0;
+
+export function triggerGlobalRefresh(): void {
+  memoryCache.clear();
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(CACHE_PREFIX)) {
+        keysToRemove.push(k);
+      }
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    // Ignore storage errors
+  }
+  forceGasRefreshUntil = Date.now() + 8000;
+  window.dispatchEvent(new CustomEvent(SEATKA_REFRESH_EVENT));
+}
+
+async function fetchCsvWithTimeout<T>(
+  url: string,
+  timeoutMs = 9000,
+  forceRefresh = false
+): Promise<T[]> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { signal: controller.signal });
+    const targetUrl = forceRefresh
+      ? `${url}${url.includes('?') ? '&' : '?'}_t=${Date.now()}`
+      : url;
+    const res = await fetch(targetUrl, {
+      signal: controller.signal,
+    });
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
     }
@@ -119,17 +153,33 @@ async function fetchCsvWithTimeout<T>(url: string, timeoutMs = 9000): Promise<T[
   }
 }
 
-async function fetchGasSheetIfConfigured<T>(sheetKey: string, timeoutMs = 8000): Promise<T[] | null> {
+async function fetchGasSheetIfConfigured<T>(
+  sheetKey: string,
+  forceRefresh = false,
+  timeoutMs = 8000
+): Promise<T[] | null> {
   if (!OPTIONAL_GAS_API_URL) return null;
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
     const sep = OPTIONAL_GAS_API_URL.includes('?') ? '&' : '?';
-    const res = await fetch(`${OPTIONAL_GAS_API_URL}${sep}sheet=${encodeURIComponent(sheetKey)}`, {
-      signal: controller.signal,
-    });
+    const shouldRefreshGas = forceRefresh || Date.now() < forceGasRefreshUntil;
+    const refreshParam = shouldRefreshGas ? `&refresh=1&_t=${Date.now()}` : '';
+    const res = await fetch(
+      `${OPTIONAL_GAS_API_URL}${sep}sheet=${encodeURIComponent(sheetKey)}${refreshParam}`,
+      {
+        signal: controller.signal,
+      }
+    );
     if (!res.ok) return null;
     const json = await res.json();
+    if (shouldRefreshGas && json && typeof json.updatedAt === 'string') {
+      const updatedMs = Date.parse(json.updatedAt);
+      // Jika GAS masih memakai versi lama / cache lama (> 45 detik), fallback ke CSV terbaru
+      if (!Number.isNaN(updatedMs) && Date.now() - updatedMs > 45_000) {
+        return null;
+      }
+    }
     if (json && Array.isArray(json.data)) {
       return json.data as T[];
     }
@@ -199,6 +249,56 @@ export const resolveStationName = (codeOrName: string, stationMap: Record<string
   return stationMap[trimmed.toUpperCase()] || trimmed;
 };
 
+const EMPTY_CLASS_TOKENS = new Set([
+  'tidak ada',
+  'tidak tersedia',
+  'none',
+  'kosong',
+  'n/a',
+  '-',
+  '--',
+]);
+
+export const cleanRangkaianToken = (raw?: unknown): string => {
+  const cleaned = String(raw || '').trim();
+  if (!cleaned) return '';
+  if (EMPTY_CLASS_TOKENS.has(cleaned.toLowerCase())) return '';
+  return cleaned;
+};
+
+export const parseTipeRangkaianList = (raw?: string): string[] => {
+  if (!raw) return [];
+  return String(raw)
+    .split(/[,/+|]+/)
+    .map((item) => cleanRangkaianToken(item))
+    .filter(Boolean);
+};
+
+export const parseNomorKaList = (raw?: string): string[] => {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  String(raw)
+    .split(/[,;/\n]+/)
+    .forEach((part) => {
+      const cleaned = part.replace(/^ka\s+/i, '').trim();
+      if (cleaned && !seen.has(cleaned)) {
+        seen.add(cleaned);
+        out.push(cleaned);
+      }
+    });
+  return out;
+};
+
+export const normalizeSensusStatus = (
+  status?: string
+): 'Pending' | 'Disetujui' | 'Ditolak' => {
+  const s = String(status || '').trim().toLowerCase();
+  if (s === 'disetujui' || s === 'valid' || s === 'approved') return 'Disetujui';
+  if (s === 'ditolak' || s === 'rejected') return 'Ditolak';
+  return 'Pending';
+};
+
 export const resolveRelasi = (relasi: string, stationMap: Record<string, string>): string => {
   if (!relasi) return '';
   const parts = relasi.split(/\s*[-–→]\s*/);
@@ -215,19 +315,27 @@ export const fetchKeretaData = async (forceRefresh = false): Promise<KeretaData[
     ONE_DAY_MS,
     async () => {
       const rows =
-        (await fetchGasSheetIfConfigured<any>('daftar_ka')) ??
-        (await fetchCsvWithTimeout<any>(URL_DAFTAR_KA));
+        (await fetchGasSheetIfConfigured<any>('daftar_ka', forceRefresh)) ??
+        (await fetchCsvWithTimeout<any>(URL_DAFTAR_KA, 9000, forceRefresh));
       return rows.map((row) => {
-        const tipe = String(row.Tipe_Rangkaian || row.Tipe_Kursi || '').trim();
+        const rangEkonomi = cleanRangkaianToken(row.Rangkaian_Ekonomi);
+        const rangEksekutif = cleanRangkaianToken(row.Rangkaian_Eksekutif);
+        const legacyTipe = parseTipeRangkaianList(
+          row.Tipe_Rangkaian || row.Tipe_Kursi
+        ).join(', ');
+        const tipe =
+          [rangEkonomi, rangEksekutif].filter(Boolean).join(', ') || legacyTipe;
+
         return {
-          ...row,
           Nama_KA: String(row.Nama_KA || '').trim(),
           Nomor_KA: String(row.Nomor_KA || '').trim(),
+          Rangkaian_Ekonomi: rangEkonomi,
+          Rangkaian_Eksekutif: rangEksekutif,
+          Tipe_Rangkaian: tipe,
+          Tipe_Kursi: tipe,
           Kode_Keberangkatan: String(row.Kode_Keberangkatan || '').trim(),
           Kode_Tujuan: String(row.Kode_Tujuan || '').trim(),
           Rute_Stasiun: String(row.Rute_Stasiun || '').trim(),
-          Tipe_Rangkaian: tipe,
-          Tipe_Kursi: tipe,
         } as KeretaData;
       });
     },
@@ -242,8 +350,8 @@ export const fetchStasiunData = async (forceRefresh = false): Promise<StasiunDat
     ONE_DAY_MS * 7,
     async () => {
       const rows =
-        (await fetchGasSheetIfConfigured<StasiunData>('stasiun')) ??
-        (await fetchCsvWithTimeout<StasiunData>(URL_STASIUN));
+        (await fetchGasSheetIfConfigured<StasiunData>('stasiun', forceRefresh)) ??
+        (await fetchCsvWithTimeout<StasiunData>(URL_STASIUN, 9000, forceRefresh));
       return rows.map((st) => ({
         Nama_Stasiun: String(st.Nama_Stasiun || '').trim(),
         Kode_Stasiun: String(st.Kode_Stasiun || '').trim(),
@@ -260,8 +368,8 @@ export const fetchSensusData = async (forceRefresh = false): Promise<SensusData[
     ONE_DAY_MS,
     async () => {
       const rows =
-        (await fetchGasSheetIfConfigured<SensusData>('sensus')) ??
-        (await fetchCsvWithTimeout<SensusData>(URL_SENSUS));
+        (await fetchGasSheetIfConfigured<SensusData>('sensus', forceRefresh)) ??
+        (await fetchCsvWithTimeout<SensusData>(URL_SENSUS, 9000, forceRefresh));
 
       const parseDate = (dateStr: string) => {
         if (!dateStr) return 0;
@@ -276,7 +384,28 @@ export const fetchSensusData = async (forceRefresh = false): Promise<SensusData[
         }
       };
 
-      return [...rows].sort((a, b) => parseDate(b.Timestamp) - parseDate(a.Timestamp));
+      return [...rows]
+        .map((row) => ({
+          ...row,
+          Nama_Kereta: String(row.Nama_Kereta || '').trim(),
+          Nomor_Perjalanan: String(row.Nomor_Perjalanan || '').trim(),
+          Nomor_Kursi: String(row.Nomor_Kursi || '').trim(),
+          Huruf_Kursi: String(row.Huruf_Kursi || '').trim(),
+          Gerbong: String(row.Gerbong || '').trim(),
+          Keadaan_Jendela: String(row.Keadaan_Jendela || '').trim(),
+          Arah_Hadap: String(row.Arah_Hadap || '').trim(),
+          Sisi_AD: String(row.Sisi_AD || '').trim(),
+          Catatan: String(row.Catatan || '').trim(),
+          Dokumentasi: String(row.Dokumentasi || '').trim(),
+          Username_Instagram: String(row.Username_Instagram || '').trim(),
+          Status_Review: normalizeSensusStatus(row.Status_Review),
+          Note_Moderasi: String(
+            (row as SensusData & { 'Note Moderasi'?: string })['Note Moderasi'] ||
+              row.Note_Moderasi ||
+              ''
+          ).trim(),
+        }))
+        .sort((a, b) => parseDate(b.Timestamp) - parseDate(a.Timestamp));
     },
     forceRefresh
   );
@@ -289,9 +418,21 @@ export const fetchUpdateLogData = async (forceRefresh = false): Promise<UpdateLo
     ONE_DAY_MS,
     async () => {
       const rows =
-        (await fetchGasSheetIfConfigured<UpdateLogData>('update_log')) ??
-        (await fetchCsvWithTimeout<UpdateLogData>(URL_UPDATE_LOG));
-      return [...rows].reverse();
+        (await fetchGasSheetIfConfigured<UpdateLogData>('update_log', forceRefresh)) ??
+        (await fetchCsvWithTimeout<UpdateLogData>(URL_UPDATE_LOG, 9000, forceRefresh));
+      return [...rows]
+        .map((row) => ({
+          Tanggal: String(row.Tanggal || '')
+            .trim()
+            .replace(/\s+00[:.]00(?:[:.]00)?$/, ''),
+          Nama_KA: String(row.Nama_KA || '').trim(),
+          Nomor_KA: String(row.Nomor_KA || '').trim(),
+          Label: String(row.Label || '').trim(),
+          Tipe_Rangkaian: String(row.Tipe_Rangkaian || '').trim(),
+          Keterangan: String(row.Keterangan || '').trim(),
+        }))
+        .filter((row) => row.Keterangan || row.Nama_KA || row.Nomor_KA || row.Label)
+        .reverse();
     },
     forceRefresh
   );
@@ -304,8 +445,8 @@ const fetchDenahRows = async (forceRefresh = false): Promise<DenahRow[]> => {
     ONE_DAY_MS,
     async () => {
       return (
-        (await fetchGasSheetIfConfigured<DenahRow>('denah_kursi')) ??
-        (await fetchCsvWithTimeout<DenahRow>(URL_DENAH_KURSI))
+        (await fetchGasSheetIfConfigured<DenahRow>('denah_kursi', forceRefresh)) ??
+        (await fetchCsvWithTimeout<DenahRow>(URL_DENAH_KURSI, 9000, forceRefresh))
       );
     },
     forceRefresh
@@ -359,12 +500,13 @@ export const fetchDenahByNomor = async (
       : '';
 
   const matchingKA = keretaList.find((k) => k.Nomor_KA === cleanNomor);
-  const fallbackTipe = matchingKA?.Tipe_Rangkaian || matchingKA?.Tipe_Kursi || '';
+  const masterTipe = matchingKA?.Tipe_Rangkaian || matchingKA?.Tipe_Kursi || '';
+  const denahTipe = parseTipeRangkaianList(denahRaw.tipeRangkaian).join(', ');
 
   return {
     ...denahRaw,
     relasi: resolveRelasi(denahRaw.relasi, stationMap) || fallbackRelasi,
     stations: resolvedStations,
-    tipeRangkaian: denahRaw.tipeRangkaian || fallbackTipe,
+    tipeRangkaian: masterTipe || denahTipe,
   };
 };

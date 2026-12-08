@@ -84,11 +84,14 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: /^https:\/\/docs\.google\.com\/spreadsheets\/.*/i,
+              urlPattern: ({url}) =>
+                url.origin === 'https://docs.google.com' &&
+                url.pathname.startsWith('/spreadsheets/') &&
+                !url.searchParams.has('_t'),
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'seatka-sheets-cache',
-                networkTimeoutSeconds: 3,
+                networkTimeoutSeconds: 8,
                 expiration: {
                   maxEntries: 30,
                   maxAgeSeconds: 60 * 60 * 24 * 7,
