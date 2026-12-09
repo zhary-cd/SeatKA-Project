@@ -4,6 +4,7 @@ export interface CompactCarLayout {
   id: string;
   name: string;
   cols: string;
+  splitAt?: number;
   reverse?: boolean;
   grid: string[];
 }
@@ -90,10 +91,26 @@ export function encodeTrainLayout(layout: TrainLayout): CompactTrainLayout {
       grid.push(rowCode);
     }
 
+    const defaultSplit =
+      colsArr.length >= 5
+        ? (colsArr[0] || '').toUpperCase() === 'E' ||
+          (colsArr[colsArr.length - 1] || '').toUpperCase() === 'A'
+          ? 3
+          : 2
+        : Math.ceil(colsArr.length / 2);
+
+    const hasCustomSplit =
+      typeof car.splitAt === 'number' &&
+      Number.isInteger(car.splitAt) &&
+      car.splitAt >= 1 &&
+      car.splitAt < colsArr.length &&
+      car.splitAt !== defaultSplit;
+
     return {
       id: car.id,
       name: car.name,
       cols: colsStr,
+      ...(hasCustomSplit ? { splitAt: car.splitAt } : {}),
       ...(isReverse ? { reverse: true } : {}),
       grid,
     };
@@ -137,11 +154,20 @@ export function decodeTrainLayout(raw: unknown): TrainLayout | null {
         });
       });
 
+      const validSplitAt =
+        typeof car.splitAt === 'number' &&
+        Number.isInteger(car.splitAt) &&
+        car.splitAt >= 1 &&
+        car.splitAt < colsArr.length
+          ? car.splitAt
+          : undefined;
+
       return {
         id: car.id,
         name: car.name,
         rows: rowCount,
         cols: colsArr,
+        ...(validSplitAt !== undefined ? { splitAt: validSplitAt } : {}),
         reverse: isReverse,
         items,
       };
@@ -172,11 +198,20 @@ export function decodeTrainLayout(raw: unknown): TrainLayout | null {
           };
         });
       }
+      const legacyCols = Array.isArray(car.cols) ? car.cols : ['A', 'B', 'C', 'D'];
+      const validSplitAt =
+        typeof car.splitAt === 'number' &&
+        Number.isInteger(car.splitAt) &&
+        car.splitAt >= 1 &&
+        car.splitAt < legacyCols.length
+          ? car.splitAt
+          : undefined;
       return {
         id: car.id,
         name: car.name,
         rows: Number(car.rows) || 0,
-        cols: Array.isArray(car.cols) ? car.cols : ['A', 'B', 'C', 'D'],
+        cols: legacyCols,
+        ...(validSplitAt !== undefined ? { splitAt: validSplitAt } : {}),
         reverse: Boolean(car.reverse),
         items: normalizedItems,
       };

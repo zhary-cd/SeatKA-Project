@@ -40,6 +40,7 @@ import type {
 import { fetchDenahByNomor, fetchKeretaData } from '../sheets';
 import type { KeretaData } from '../sheets';
 import { decodeTrainLayout, encodeTrainLayout } from '../utils/seatLayoutCodec';
+import { getAisleSplitIndex } from '../data';
 
 type BrushAction =
   | { kind: 'window'; value: WindowStatus }
@@ -51,6 +52,7 @@ interface CarTemplateSpec {
   id: string;
   label: string;
   cols: string[];
+  splitAt?: number;
   rows: number;
   facingMode: 'split-half' | 'alternating' | 'forward';
 }
@@ -58,8 +60,23 @@ interface CarTemplateSpec {
 const CAR_TEMPLATES: CarTemplateSpec[] = [
   {
     id: 'ekonomi-pso',
-    label: 'Ekonomi PSO (3-2 · 22 Baris)',
+    label: 'Ekonomi PSO AB–CDE (2-3 · 22 Baris)',
     cols: ['A', 'B', 'C', 'D', 'E'],
+    rows: 22,
+    facingMode: 'alternating',
+  },
+  {
+    id: 'ekonomi-pso-abc-de',
+    label: 'Ekonomi PSO ABC–DE (3-2 · 22 Baris)',
+    cols: ['A', 'B', 'C', 'D', 'E'],
+    splitAt: 3,
+    rows: 22,
+    facingMode: 'alternating',
+  },
+  {
+    id: 'ekonomi-pso-reverse',
+    label: 'Ekonomi PSO EDC–BA (3-2 · 22 Baris)',
+    cols: ['E', 'D', 'C', 'B', 'A'],
     rows: 22,
     facingMode: 'alternating',
   },
@@ -359,8 +376,9 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
         if (t.id === 'ekonomi-premium') return tipeLower.includes('premium');
         if (t.id === 'ekonomi-new-gen-modifikasi') return tipeLower.includes('modifikasi') || tipeLower.includes('retrofit');
         if (t.id === 'ekonomi-ssng') return tipeLower.includes('ekonomi') && tipeLower.includes('ssng');
-        if (t.id === 'eksekutif-ssng') return tipeLower.includes('eksekutif') && tipeLower.includes('ssng');
-        if (t.id === 'eksekutif-biru-muda') return tipeLower.includes('eksekutif') && !tipeLower.includes('ssng');
+        const isEks = tipeLower.includes('eksekutif') || /\beks\b/.test(tipeLower) || tipeLower.includes('ekse');
+        if (t.id === 'eksekutif-ssng') return isEks && tipeLower.includes('ssng');
+        if (t.id === 'eksekutif-biru-muda') return isEks && !tipeLower.includes('ssng');
         return false;
       });
       if (matchedTpl) setSelectedTemplateId(matchedTpl.id);
@@ -436,22 +454,37 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
     });
 
     setCars((prev) =>
-      prev.map((c) =>
-        c.id === carId
-          ? { ...c, rows: rowsCount, cols: colsArr, reverse, items: newItems }
-          : c
-      )
+      prev.map((c) => {
+        if (c.id !== carId) return c;
+        const nextSplit =
+          c.splitAt && c.splitAt >= 1 && c.splitAt < colsArr.length
+            ? c.splitAt
+            : undefined;
+        return {
+          ...c,
+          rows: rowsCount,
+          cols: colsArr,
+          splitAt: nextSplit,
+          reverse,
+          items: newItems,
+        };
+      })
     );
     setSelectedSeatId(null);
+  };
+
+  const setActiveCarSplitAt = (nextSplitAt: number) => {
+    if (!activeCar) return;
+    setCars((prev) =>
+      prev.map((c) => (c.id === activeCar.id ? { ...c, splitAt: nextSplitAt } : c))
+    );
   };
 
   const handleSeatClick = (seatId: string) => {
     if (!activeCar) return;
 
     if (editorMode === 'select') {
-      if (activeCar.items[seatId]) {
-        setSelectedSeatId(seatId);
-      }
+      setSelectedSeatId(seatId);
       return;
     }
 
@@ -680,6 +713,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
         name: newName,
         rows: tpl.rows,
         cols: [...tpl.cols],
+        ...(tpl.splitAt ? { splitAt: tpl.splitAt } : {}),
         reverse: false,
         items: newItems,
       };
@@ -703,6 +737,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
               ...c,
               rows: tpl.rows,
               cols: [...tpl.cols],
+              splitAt: tpl.splitAt,
               reverse: false,
               items: newItems,
             }
@@ -1262,7 +1297,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                         value={colsInput}
                         onChange={(e) => setColsInput(e.target.value)}
                         className="w-full border border-slate-300 bg-white p-1.5 rounded text-xs uppercase font-mono font-bold text-center"
-                        placeholder="ABCD / ABCDE"
+                        placeholder="ABCD / ABCDE / EDCBA"
                       />
                     </div>
                     <div className="w-16">
@@ -1303,6 +1338,38 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                         </button>
                       </div>
                     </div>
+                    {activeCar.cols.length >= 5 && (
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                          Lorong
+                        </label>
+                        <div className="flex bg-slate-200 p-0.5 rounded">
+                          {[2, 3].map((idx) => {
+                            const currentSplit = getAisleSplitIndex(
+                              activeCar.cols,
+                              activeCar.splitAt
+                            );
+                            const leftPreview = activeCar.cols.slice(0, idx).join('');
+                            const rightPreview = activeCar.cols.slice(idx).join('');
+                            return (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() => setActiveCarSplitAt(idx)}
+                                className={`px-2 py-1 text-[11px] font-bold rounded ${
+                                  currentSplit === idx
+                                    ? 'bg-white shadow-sm text-slate-800'
+                                    : 'text-slate-500'
+                                }`}
+                                title={`Posisi lorong ${leftPreview} | ${rightPreview}`}
+                              >
+                                {idx}-{activeCar.cols.length - idx}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                     <button
                       type="button"
                       onClick={() =>
@@ -1382,88 +1449,114 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
 
                   {/* DENAH KURSI INTERAKTIF */}
                   <div className="bg-slate-100 border-4 border-slate-300 rounded-2xl p-4 overflow-x-auto flex justify-center min-h-75">
-                    <div className="flex flex-col gap-1.5">
-                      {Array.from({ length: activeCar.rows }).map((_, visualRowIndex) => {
-                        const actualRowNum = activeCar.reverse
-                          ? activeCar.rows - visualRowIndex
-                          : visualRowIndex + 1;
-                        const cols = activeCar.cols?.length
-                          ? activeCar.cols
-                          : ['A', 'B', 'C', 'D'];
-                        const splitIdx = cols.length >= 5 ? 3 : Math.ceil(cols.length / 2);
+                    {(() => {
+                      const cols = activeCar.cols?.length
+                        ? activeCar.cols
+                        : ['A', 'B', 'C', 'D'];
+                      const splitIdx = getAisleSplitIndex(cols, activeCar.splitAt);
 
-                        return (
-                          <div key={actualRowNum} className="flex items-center gap-2">
+                      return (
+                        <div className="flex flex-col gap-1.5">
+                          {/* Header Huruf Kolom */}
+                          <div className="flex items-center gap-2 pb-1 border-b border-slate-200">
                             <span className="w-5 text-[10px] font-mono font-bold text-slate-400 text-right">
-                              {actualRowNum}
+                              #
                             </span>
                             <div className="flex items-center gap-1.5">
-                              {cols.map((col, colIdx) => {
-                                const seatId = `${actualRowNum}${col}`;
-                                const seat = activeCar.items[seatId];
-                                const aisleSpacer =
-                                  colIdx === splitIdx ? <div className="w-3" /> : null;
-
-                                if (!seat) {
-                                  return (
-                                    <div key={seatId} className="flex items-center">
-                                      {aisleSpacer}
-                                      <button
-                                        type="button"
-                                        onClick={() => handleSeatClick(seatId)}
-                                        className="w-10 h-10 md:w-11 md:h-11 bg-slate-200/70 border border-dashed border-slate-300 rounded-md text-[10px] font-mono text-slate-400 hover:border-slate-500"
-                                        title={`Slot kosong ${seatId} (klik di Mode Kuas Pulihkan untuk isi kembali)`}
-                                      >
-                                        --
-                                      </button>
-                                    </div>
-                                  );
-                                }
-
-                                return (
-                                  <div key={seatId} className="flex items-center">
-                                    {aisleSpacer}
-                                    <button
-                                      type="button"
-                                      onClick={() => handleSeatClick(seatId)}
-                                      className={`w-10 h-10 md:w-11 md:h-11 rounded-md border-2 flex flex-col items-center justify-center font-mono text-[11px] transition-all relative ${
-                                        selectedSeatId === seatId && editorMode === 'select'
-                                          ? 'ring-2 ring-kai ring-offset-1 z-10'
-                                          : ''
-                                      } ${
-                                        seat.window === 'Full'
-                                          ? 'bg-white border-slate-400'
-                                          : seat.window === 'Partial'
-                                          ? 'bg-orange-50 border-orange-300 border-dashed'
-                                          : 'bg-slate-300 border-slate-400'
-                                      }`}
-                                    >
-                                      <span className="font-bold text-slate-800">{seat.id}</span>
-                                      {seat.facing === 'Depan' ? (
-                                        <ArrowUp
-                                          size={9}
-                                          className="opacity-60 absolute top-0.5 text-slate-700"
-                                        />
-                                      ) : seat.facing === 'Belakang' ? (
-                                        <ArrowDown
-                                          size={9}
-                                          className="opacity-70 absolute bottom-0.5 text-red-500"
-                                        />
-                                      ) : (
-                                        <HelpCircle
-                                          size={9}
-                                          className="opacity-90 absolute top-0.5 text-amber-500"
-                                        />
-                                      )}
-                                    </button>
-                                  </div>
-                                );
-                              })}
+                              {cols.map((col, colIdx) => (
+                                <div key={col} className="flex items-center">
+                                  {colIdx === splitIdx && <div className="w-3" />}
+                                  <span className="w-10 md:w-11 text-center text-[10px] font-mono font-extrabold text-slate-500">
+                                    {col}
+                                  </span>
+                                </div>
+                              ))}
                             </div>
                           </div>
-                        );
-                      })}
-                    </div>
+
+                          {Array.from({ length: activeCar.rows }).map((_, visualRowIndex) => {
+                            const actualRowNum = activeCar.reverse
+                              ? activeCar.rows - visualRowIndex
+                              : visualRowIndex + 1;
+
+                            return (
+                              <div key={actualRowNum} className="flex items-center gap-2">
+                                <span className="w-5 text-[10px] font-mono font-bold text-slate-400 text-right">
+                                  {actualRowNum}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  {cols.map((col, colIdx) => {
+                                    const seatId = `${actualRowNum}${col}`;
+                                    const seat = activeCar.items[seatId];
+                                    const aisleSpacer =
+                                      colIdx === splitIdx ? <div className="w-3" /> : null;
+
+                                    if (!seat) {
+                                      return (
+                                        <div key={seatId} className="flex items-center">
+                                          {aisleSpacer}
+                                          <button
+                                            type="button"
+                                            onClick={() => handleSeatClick(seatId)}
+                                            className={`w-10 h-10 md:w-11 md:h-11 bg-slate-200/70 border border-dashed border-slate-300 rounded-md text-[10px] font-mono text-slate-400 hover:border-slate-500 flex items-center justify-center ${
+                                              selectedSeatId === seatId && editorMode === 'select'
+                                                ? 'ring-2 ring-kai ring-offset-1 z-10'
+                                                : ''
+                                            }`}
+                                            title={`Slot kosong ${seatId} (klik di Mode Kuas Pulihkan atau Pilih Detail untuk isi kembali)`}
+                                          >
+                                            {seatId}
+                                          </button>
+                                        </div>
+                                      );
+                                    }
+
+                                    return (
+                                      <div key={seatId} className="flex items-center">
+                                        {aisleSpacer}
+                                        <button
+                                          type="button"
+                                          onClick={() => handleSeatClick(seatId)}
+                                          className={`w-10 h-10 md:w-11 md:h-11 rounded-md border-2 flex flex-col items-center justify-center font-mono text-[11px] transition-all relative ${
+                                            selectedSeatId === seatId && editorMode === 'select'
+                                              ? 'ring-2 ring-kai ring-offset-1 z-10'
+                                              : ''
+                                          } ${
+                                            seat.window === 'Full'
+                                              ? 'bg-white border-slate-400'
+                                              : seat.window === 'Partial'
+                                              ? 'bg-orange-50 border-orange-300 border-dashed'
+                                              : 'bg-slate-300 border-slate-400'
+                                          }`}
+                                        >
+                                          <span className="font-bold text-slate-800">{seat.id}</span>
+                                          {seat.facing === 'Depan' ? (
+                                            <ArrowUp
+                                              size={9}
+                                              className="opacity-60 absolute top-0.5 text-slate-700"
+                                            />
+                                          ) : seat.facing === 'Belakang' ? (
+                                            <ArrowDown
+                                              size={9}
+                                              className="opacity-70 absolute bottom-0.5 text-red-500"
+                                            />
+                                          ) : (
+                                            <HelpCircle
+                                              size={9}
+                                              className="opacity-90 absolute top-0.5 text-amber-500"
+                                            />
+                                          )}
+                                        </button>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </>
               )}
@@ -1478,14 +1571,35 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                   Atur Kursi Satuan
                 </h3>
 
-                {!selectedSeatId || !activeCar || !activeCar.items[selectedSeatId] ? (
+                {!selectedSeatId || !activeCar ? (
                   <div className="text-center text-slate-400 text-xs py-8 flex flex-col items-center">
                     <Box size={28} className="mb-2 opacity-30" />
                     <p>
                       {editorMode === 'paint'
                         ? 'Sedang memakai Mode Kuas Cepat. Klik langsung kursi di denah.'
-                        : 'Pilih kursi di denah untuk mengubah status jendela & arah hadap.'}
+                        : 'Pilih kursi atau slot kosong di denah untuk mengatur statusnya.'}
                     </p>
+                  </div>
+                ) : !activeCar.items[selectedSeatId] ? (
+                  <div className="bg-slate-50 border border-slate-200 p-4 rounded-xl">
+                    <div className="flex justify-between items-center mb-3">
+                      <h4 className="font-bold text-slate-800 text-xl font-mono">
+                        {selectedSeatId}
+                      </h4>
+                      <span className="text-[11px] bg-slate-200 text-slate-700 px-2 py-1 rounded font-semibold">
+                        Slot Kosong
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 leading-relaxed mb-4">
+                      Posisi ini sedang dikosongkan (bolong) di denah {activeCar.name}. Cocok untuk baris dekat pintu atau area difabel.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => removeOrRestoreSeat(selectedSeatId)}
+                      className="w-full py-2 px-3 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs font-bold hover:bg-emerald-100 transition-colors flex items-center justify-center gap-1.5"
+                    >
+                      <Plus size={14} /> Pulihkan Kursi {selectedSeatId}
+                    </button>
                   </div>
                 ) : (
                   <div className="bg-slate-50 border border-slate-200 p-4 rounded-xl">

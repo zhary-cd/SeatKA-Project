@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Star, TrainFront, ChevronRight, Search, Train, Compass } from 'lucide-react';
+import { Star, TrainFront, ChevronRight, Search, Train, Camera } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { kategoriKursi, matchKategoriRangkaian, formatKelasRingkas, isEksekutifClass } from '../data';
 import { fetchKeretaData, fetchStasiunData, buildStationMap, resolveStationName, parseTipeRangkaianList, SEATKA_REFRESH_EVENT } from '../sheets';
@@ -297,8 +297,8 @@ export default function Home() {
                         <div
                           className={`absolute inset-0 bg-linear-to-t ${
                             isEksekutif
-                              ? 'from-slate-950 via-blue-950/70 to-blue-900/35'
-                              : 'from-slate-950 via-slate-900/80 to-slate-900/40'
+                              ? 'from-slate-950 via-blue-950/75 to-blue-900/40'
+                              : 'from-slate-950 via-slate-900/80 to-slate-900/45'
                           }`}
                         ></div>
                         <div className="relative z-10 p-4 flex items-center justify-between text-slate-400">
@@ -309,12 +309,49 @@ export default function Home() {
                           >
                             {kat.formasiKursi}
                           </span>
-                          <Compass
-                            size={16}
-                            className={`text-slate-400 transition-colors ${
-                              isEksekutif ? 'group-hover:text-blue-400' : 'group-hover:text-kai'
-                            }`}
-                          />
+                          <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 group-hover:text-slate-200 transition-colors">
+                            <Camera size={12} />
+                            <span>Butuh Foto</span>
+                          </span>
+                        </div>
+                        <div
+                          aria-hidden="true"
+                          className="relative z-10 flex items-center justify-center pt-1 opacity-30 group-hover:opacity-50 transition-opacity"
+                        >
+                          <div className="flex flex-col gap-1.5">
+                            {[0, 1].map((row) => (
+                              <div key={row} className="flex items-center gap-3">
+                                <div className="flex gap-1">
+                                  {[0, 1].map((col) => (
+                                    <span
+                                      key={col}
+                                      className={`w-4 h-3.5 rounded-xs border ${
+                                        isEksekutif
+                                          ? 'border-blue-300/70 bg-blue-400/15'
+                                          : 'border-slate-300/70 bg-white/10'
+                                      }`}
+                                    />
+                                  ))}
+                                </div>
+                                <span className="w-1 h-1 rounded-full bg-slate-400/60" />
+                                <div className="flex gap-1">
+                                  {(kat.formasiKursi.startsWith('3-2')
+                                    ? [0, 1, 2]
+                                    : [0, 1]
+                                  ).map((col) => (
+                                    <span
+                                      key={col}
+                                      className={`w-4 h-3.5 rounded-xs border ${
+                                        isEksekutif
+                                          ? 'border-blue-300/70 bg-blue-400/15'
+                                          : 'border-slate-300/70 bg-white/10'
+                                      }`}
+                                    />
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       </>
                     )}

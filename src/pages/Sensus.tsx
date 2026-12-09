@@ -5,7 +5,7 @@ import {
   LayoutGrid, AtSign, ArrowUp, Trophy,
   FileSpreadsheet, BellRing, Camera, CalendarDays,
   X, ChevronLeft, ChevronRight, ImageOff, Send,
-  ShieldCheck, ArrowUpRight, BarChart3, PanelTop
+  ShieldCheck, ArrowUpRight, BarChart3, PanelTop, MessageSquarePlus
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
@@ -146,7 +146,7 @@ export default function Sensus() {
 
   const userCounts: Record<string, number> = {};
   visibleForumData.forEach(item => {
-    const user = item.Username_Instagram?.trim();
+    const user = item.Username_Instagram?.trim().replace(/^@+/, '');
     if (user && user.toLowerCase() !== 'anonim') {
       userCounts[user] = (userCounts[user] || 0) + 1;
     }
@@ -225,11 +225,12 @@ export default function Sensus() {
   const openPhotoEvidence = (item: SensusData) => {
     const photos = parsePhotoEvidenceList(item.Dokumentasi || '');
     if (photos.length === 0) return;
+    const cleanHandle = (item.Username_Instagram || 'anonim').replace(/^@+/, '');
     setPhotoError(false);
     setPhotoLoading(true);
     setPhotoModal({
       title: `${item.Nama_Kereta || 'Kereta'} • Kursi ${item.Nomor_Kursi}${item.Huruf_Kursi}`,
-      subtitle: `Laporan oleh @${item.Username_Instagram || 'anonim'} • Gerbong ${item.Gerbong || '-'}`,
+      subtitle: `Laporan oleh @${cleanHandle} • Gerbong ${item.Gerbong || '-'}`,
       photos,
       index: 0,
     });
@@ -263,7 +264,7 @@ export default function Sensus() {
               <Trophy size={16} /> <span>Statistik</span>
             </button>
             <button onClick={() => setActiveTab('pusat')} className={`px-1.5 py-2 md:px-5 md:py-2.5 text-[11px] md:text-sm font-bold rounded-xl md:rounded-full transition-all flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 leading-tight ${activeTab === 'pusat' ? 'bg-slate-900 text-white shadow-md' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}>
-              <LayoutGrid size={16} /> <span className="whitespace-nowrap">Laporan</span>
+              <LayoutGrid size={16} /> <span className="whitespace-nowrap">Kontribusi</span>
             </button>
           </div>
         </div>
@@ -284,7 +285,8 @@ export default function Sensus() {
             ) : (
               visibleForumData.map((item, index) => {
                 const ui = getStatusUI(item.Status_Review);
-                const initial = item.Username_Instagram ? item.Username_Instagram.charAt(0).toUpperCase() : '?';
+                const cleanUsername = (item.Username_Instagram || '').replace(/^@+/, '');
+                const initial = cleanUsername ? cleanUsername.charAt(0).toUpperCase() : '?';
                 
                 return (
                   <div key={index} className="bg-white border border-slate-200 rounded-2xl p-5 hover:shadow-md transition-shadow relative overflow-hidden">
@@ -298,7 +300,7 @@ export default function Sensus() {
                         <div>
                           <div className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
                             <AtSign size={14} className="text-pink-500" /> 
-                            {item.Username_Instagram || 'anonim'}
+                            {cleanUsername || 'anonim'}
                           </div>
                           <p className="text-xs text-slate-500 mt-0.5">{item.Timestamp}</p>
                         </div>
@@ -309,14 +311,39 @@ export default function Sensus() {
                     </div>
                     
                     <div className="pl-2 mb-4">
-                      <div className="flex items-center gap-2 mb-3">
-                        <Train size={18} className="text-kai" />
-                        <h3 className="font-bold text-slate-900 text-lg">
-                          {item.Nama_Kereta} 
-                          <span className="text-sm font-normal text-slate-500 ml-1">
-                            (KA {item.Nomor_Perjalanan})
-                          </span>
-                        </h3>
+                      <div className="flex items-start gap-2 mb-3">
+                        <Train size={18} className="text-kai shrink-0 mt-1" />
+                        <div className="min-w-0">
+                          <h3 className="font-bold text-slate-900 text-lg leading-snug">
+                            {item.Nama_Kereta}{' '}
+                            {item.Nomor_Perjalanan && (
+                              <span className="text-sm font-normal text-slate-500">
+                                (KA {item.Nomor_Perjalanan})
+                              </span>
+                            )}
+                          </h3>
+                          {(item.Jenis_Rangkaian || item.Tanggal_Perjalanan) && (
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 mt-0.5">
+                              {item.Jenis_Rangkaian && (
+                                <span
+                                  className={`font-semibold ${
+                                    isEksekutifClass(item.Jenis_Rangkaian)
+                                      ? 'text-blue-600'
+                                      : 'text-kai'
+                                  }`}
+                                >
+                                  {formatKelasRingkas(item.Jenis_Rangkaian)}
+                                </span>
+                              )}
+                              {item.Jenis_Rangkaian && item.Tanggal_Perjalanan && (
+                                <span aria-hidden="true">·</span>
+                              )}
+                              {item.Tanggal_Perjalanan && (
+                                <span>Naik {item.Tanggal_Perjalanan}</span>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
                       
                       <div className="flex flex-wrap gap-2">
@@ -326,7 +353,7 @@ export default function Sensus() {
                         </div>
                         <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
                           <span className="text-xs text-slate-500">Gerbong</span>
-                          <span className="font-bold text-slate-900">{item.Gerbong}</span>
+                          <span className="font-bold text-slate-900">{item.Gerbong || '-'}</span>
                         </div>
                         <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
                           <span className="text-xs text-slate-500">Jendela</span>
@@ -346,8 +373,15 @@ export default function Sensus() {
                     <div className="pl-2">
                       {item.Catatan && (
                         <div className="bg-slate-50 p-3 rounded-xl rounded-tl-none border border-slate-100 relative mb-3">
-                          <p className="text-sm text-slate-600 italic">"{item.Catatan}"</p>
+                          <p className="text-sm text-slate-600 italic">&quot;{item.Catatan}&quot;</p>
                         </div>
+                      )}
+
+                      {item.Note_Moderasi && (
+                        <p className="text-xs text-slate-500 mb-3">
+                          <span className="font-semibold text-slate-700">Catatan Moderator:</span>{' '}
+                          {item.Note_Moderasi}
+                        </p>
                       )}
                       
                       {item.Dokumentasi && (
@@ -648,19 +682,19 @@ export default function Sensus() {
           </div>
         )}
 
-        {/* ================= TAB 4: LAPORAN ================= */}
+        {/* ================= TAB 4: KONTRIBUSI ================= */}
         {activeTab === 'pusat' && (
-          <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
+          <div className="max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch">
             {/* Card 1: Isi Form Sensus */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 md:p-7 shadow-sm flex flex-col justify-between relative overflow-hidden">
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col justify-between relative overflow-hidden">
               <div className="absolute top-0 left-0 right-0 h-1.5 bg-kai"></div>
               <div>
                 <div className="flex items-center gap-3.5 mb-4 pt-1">
-                  <div className="w-12 h-12 rounded-xl bg-orange-50 border border-orange-200 flex items-center justify-center text-kai shrink-0">
-                    <Send size={22} />
+                  <div className="w-11 h-11 rounded-xl bg-orange-50 border border-orange-200 flex items-center justify-center text-kai shrink-0">
+                    <Send size={20} />
                   </div>
                   <div>
-                    <h2 className="text-lg font-extrabold text-slate-900 leading-tight">
+                    <h2 className="text-base font-extrabold text-slate-900 leading-tight">
                       Kirim Laporan Sensus
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
@@ -669,22 +703,22 @@ export default function Sensus() {
                   </div>
                 </div>
 
-                <p className="text-slate-600 text-xs sm:text-sm leading-relaxed mb-4">
-                  Naik kereta dan lihat posisi kursi atau rute kereta yang belum tercatat di SeatKA? Bagikan temuanmu lewat formulir singkat.
+                <p className="text-slate-600 text-xs leading-relaxed mb-4">
+                  Naik kereta dan lihat posisi jendela atau rute kereta yang belum tercatat di SeatKA? Bagikan temuanmu lewat formulir singkat.
                 </p>
 
-                <div className="bg-slate-50 border border-slate-100 rounded-xl p-3.5 mb-6 space-y-2 text-xs text-slate-600">
+                <div className="bg-slate-50 border border-slate-100 rounded-xl p-3.5 mb-5 space-y-2 text-xs text-slate-600">
                   <div className="flex items-center gap-2">
                     <CheckCircle2 size={14} className="text-kai shrink-0" />
-                    <span>Terbuka untuk semua kelas (Eko PSO, Premium, SSNG, &amp; Eksekutif)</span>
+                    <span>Terbuka untuk Ekonomi &amp; Eksekutif</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <CheckCircle2 size={14} className="text-kai shrink-0" />
-                    <span>Lampirkan foto posisi jendela &amp; sisi kolom A/D (untuk kelas searah laju cukup info jendela &amp; sisi)</span>
+                    <span>Catat nomor kursi, jendela &amp; sisi kolom A/D</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <CheckCircle2 size={14} className="text-kai shrink-0" />
-                    <span>Username IG tampil di Leaderboard (opsional)</span>
+                    <span>Username pelapor tampil di Leaderboard (opsional)</span>
                   </div>
                 </div>
               </div>
@@ -693,25 +727,73 @@ export default function Sensus() {
                 href="https://docs.google.com/forms/d/e/1FAIpQLSdVKz1z5_yITlCglZG9IfA5poPFUXW-F-Q2GLMfhfqCcq8v9A/viewform?usp=dialog" 
                 target="_blank" 
                 rel="noreferrer" 
-                className="inline-flex items-center justify-center gap-2 w-full bg-kai text-white font-bold text-sm px-6 py-3.5 rounded-xl hover:bg-[#d97318] transition-colors shadow-md shadow-orange-500/20"
+                className="inline-flex items-center justify-center gap-2 w-full bg-kai text-white font-bold text-sm px-5 py-3 rounded-xl hover:bg-[#d97318] transition-colors shadow-md shadow-orange-500/20"
               >
-                Isi Form Sensus Sekarang <ExternalLink size={16} />
+                Isi Form Sensus <ExternalLink size={15} />
               </a>
             </div>
 
-            {/* Card 2: Transparansi Database */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 md:p-7 shadow-lg flex flex-col justify-between relative overflow-hidden">
+            {/* Card 2: Feedback & Saran */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col justify-between relative overflow-hidden">
+              <div className="absolute top-0 left-0 right-0 h-1.5 bg-blue-600"></div>
+              <div>
+                <div className="flex items-center gap-3.5 mb-4 pt-1">
+                  <div className="w-11 h-11 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
+                    <MessageSquarePlus size={20} />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-extrabold text-slate-900 leading-tight">
+                      Feedback &amp; Masukan
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Lapor kendala atau usul perbaikan
+                    </p>
+                  </div>
+                </div>
+
+                <p className="text-slate-600 text-xs leading-relaxed mb-4">
+                  Menemukan bug tampilan, kesalahan rute/nomor KA, atau punya ide fitur baru untuk SeatKA? Sampaikan langsung lewat form feedback yang tersinkron ke database kami.
+                </p>
+
+                <div className="bg-slate-50 border border-slate-100 rounded-xl p-3.5 mb-5 space-y-2 text-xs text-slate-600">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 size={14} className="text-blue-600 shrink-0" />
+                    <span>Laporan bug &amp; error halaman</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 size={14} className="text-blue-600 shrink-0" />
+                    <span>Koreksi data rute, stasiun &amp; denah</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 size={14} className="text-blue-600 shrink-0" />
+                    <span>Saran pengembangan fitur aplikasi</span>
+                  </div>
+                </div>
+              </div>
+
+              <a 
+                href="https://docs.google.com/forms/d/e/1FAIpQLSdjG8c4yMYaTjCz3Tt6CvOQbObg8CHxRuRmbihIqOh5Bbp0pw/viewform?usp=dialog" 
+                target="_blank" 
+                rel="noreferrer" 
+                className="inline-flex items-center justify-center gap-2 w-full bg-blue-600 text-white font-bold text-sm px-5 py-3 rounded-xl hover:bg-blue-700 transition-colors shadow-md shadow-blue-600/20"
+              >
+                Kirim Feedback <ExternalLink size={15} />
+              </a>
+            </div>
+
+            {/* Card 3: Transparansi Database */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-lg flex flex-col justify-between relative overflow-hidden md:col-span-2 lg:col-span-1">
               <div
                 className="absolute inset-0 opacity-[0.06]"
                 style={{ backgroundImage: 'radial-gradient(#fff 1px, transparent 1px)', backgroundSize: '18px 18px' }}
               ></div>
               <div className="relative z-10">
                 <div className="flex items-center gap-3.5 mb-4">
-                  <div className="w-12 h-12 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-kai shrink-0">
-                    <FileSpreadsheet size={22} />
+                  <div className="w-11 h-11 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-kai shrink-0">
+                    <FileSpreadsheet size={20} />
                   </div>
                   <div>
-                    <h3 className="text-lg font-extrabold text-white leading-tight">
+                    <h3 className="text-base font-extrabold text-white leading-tight">
                       Transparansi Database
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">
@@ -720,11 +802,11 @@ export default function Sensus() {
                   </div>
                 </div>
 
-                <p className="text-slate-300 text-xs sm:text-sm leading-relaxed mb-4">
-                  Seluruh daftar kereta, stasiun, log pembaruan, serta status tinjauan sensus dikelola secara terbuka dan dapat dilihat langsung dalam mode baca.
+                <p className="text-slate-300 text-xs leading-relaxed mb-4">
+                  Seluruh daftar kereta, stasiun, log pembaruan, serta status tinjauan sensus dikelola secara terbuka dan dapat dilihat dalam mode baca.
                 </p>
 
-                <div className="grid grid-cols-2 gap-2.5 mb-6">
+                <div className="grid grid-cols-2 gap-2.5 mb-5">
                   <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-3">
                     <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">
                       Laporan Aktif
@@ -748,9 +830,9 @@ export default function Sensus() {
                 href="https://docs.google.com/spreadsheets/d/12zg15aLbkMIPWoO2xffyEEVXUY8dAQhqdn5gjAXZmk0/edit?usp=sharing" 
                 target="_blank" 
                 rel="noreferrer" 
-                className="relative z-10 inline-flex items-center justify-center gap-2 w-full bg-white text-slate-900 font-bold text-sm px-6 py-3.5 rounded-xl hover:bg-slate-100 transition-colors shadow-sm"
+                className="relative z-10 inline-flex items-center justify-center gap-2 w-full bg-white text-slate-900 font-bold text-sm px-5 py-3 rounded-xl hover:bg-slate-100 transition-colors shadow-sm"
               >
-                Buka Database Google Sheets <ExternalLink size={16} />
+                Buka Google Sheets <ExternalLink size={15} />
               </a>
             </div>
           </div>
@@ -761,11 +843,13 @@ export default function Sensus() {
       {/* TOMBOL SCROLL TO TOP */}
       {showScrollButton && (
         <button
+          type="button"
           onClick={scrollToTop}
-          className="fixed bottom-35 md:bottom-10 right-4 md:right-10 bg-slate-900 text-white p-3.5 rounded-full shadow-xl hover:bg-kai transition-colors z-50"
+          className="fixed bottom-21 left-4 md:bottom-10 md:left-auto md:right-10 w-11 h-11 bg-slate-900 text-white rounded-full flex items-center justify-center shadow-lg shadow-slate-900/20 hover:bg-kai transition-all active:scale-95 z-30"
           title="Kembali ke atas"
+          aria-label="Kembali ke atas"
         >
-          <ArrowUp size={24} />
+          <ArrowUp size={18} strokeWidth={2.2} />
         </button>
       )}
 

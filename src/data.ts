@@ -4,6 +4,7 @@ export interface KategoriRangkaian {
   id: string;
   nama: string;
   img?: string;
+  photoCredit?: string;
   kodeKelas: string;
   formasiKursi: string;
   alwaysForward?: boolean;
@@ -19,7 +20,6 @@ export const kategoriKursi: KategoriRangkaian[] = [
   {
     id: 'ekonomi-pso',
     nama: 'Ekonomi PSO (Subsidi)',
-    img: '/images/pso.jpg',
     kodeKelas: 'K3 PSO (Subsidi Pemerintah)',
     formasiKursi: '3-2 (106 Kursi)',
     alwaysForward: false,
@@ -28,7 +28,7 @@ export const kategoriKursi: KategoriRangkaian[] = [
       'Jendela terbagi per segmen dengan tirai gulung; baris dekat bordes dan sambungan pilar dinding memiliki pandangan terbatas.',
     deskripsiRailfans: [
       'Kereta Ekonomi PSO (Public Service Obligation) adalah armada bersubsidi dengan interior kursi tegak klasik berkapasitas 106 penumpang.',
-      'Konfigurasi 3-2 (ABC–DE) terpasang permanen saling berhadapan antar baris, sehingga nomor baris menentukan kamu menghadap depan atau belakang sepanjang perjalanan.',
+      'Konfigurasi 3-2 (AB–CDE) terpasang permanen saling berhadapan antar baris, sehingga nomor baris menentukan kamu menghadap depan atau belakang sepanjang perjalanan.',
       'Posisi jendela terbagi per segmen rangka bodi dan unit AC, jadi pengecekan denah sangat membantu untuk menghindari posisi pilar tembok.',
     ],
     tipsKursi:
@@ -38,7 +38,6 @@ export const kategoriKursi: KategoriRangkaian[] = [
   {
     id: 'ekonomi-premium',
     nama: 'Ekonomi Premium',
-    img: '/images/premium.jpg',
     kodeKelas: 'K3 Premium (Mild Steel / Stainless Steel)',
     formasiKursi: '2-2 (80 Kursi)',
     alwaysForward: false,
@@ -131,6 +130,11 @@ export const kategoriKursi: KategoriRangkaian[] = [
       'eksekutif mild steel',
       'eksekutif stainless steel',
       'eksekutif ss',
+      'eks biru muda',
+      'eks biru',
+      'eks ss',
+      'eks lama',
+      'eks',
       'ekse biru muda',
       'ekse biru',
       'ekse ss',
@@ -161,6 +165,8 @@ export const kategoriKursi: KategoriRangkaian[] = [
       'eksekutif ssng',
       'eksekutif new gen',
       'eksekutif new generation',
+      'eks ssng',
+      'eks new gen',
       'ekse ssng',
       'k1 ssng',
     ],
@@ -184,7 +190,7 @@ function hasKeywordMatch(text: string, kw: string): boolean {
 }
 
 export function isEksekutifClass(label: string): boolean {
-  return /\b(ekse|eksekutif|k1)\b/i.test(label);
+  return /\b(eks|ekse|eksekutif|k1)\b/i.test(label);
 }
 
 export function formatKelasRingkas(label: string): string {
@@ -208,23 +214,23 @@ export function formatKelasRingkas(label: string): string {
   }
   if (norm.includes('ekonomi') && norm.includes('new gen')) return 'Eko NG';
 
-  if (
-    (norm.includes('eksekutif') || norm.includes('ekse') || norm.includes('k1')) &&
-    (norm.includes('ssng') || norm.includes('new gen'))
-  ) {
-    return 'Ekse SSNG';
-  }
-  if (
+  const hasEks =
     norm.includes('eksekutif') ||
     norm.includes('ekse') ||
-    norm.includes('k1')
-  ) {
-    return 'Ekse Biru Muda';
+    /\beks\b/.test(norm) ||
+    norm.includes('k1');
+
+  if (hasEks && (norm.includes('ssng') || norm.includes('new gen'))) {
+    return 'Eks SSNG';
+  }
+  if (hasEks) {
+    return 'Eks Biru Muda';
   }
 
   return clean
     .replace(/\bEkonomi\b/gi, 'Eko')
-    .replace(/\bEksekutif\b/gi, 'Ekse')
+    .replace(/\bEksekutif\b/gi, 'Eks')
+    .replace(/\bEkse\b/gi, 'Eks')
     .replace(/\bNew Generation\b/gi, 'NG')
     .replace(/\bNew Gen\b/gi, 'NG');
 }
@@ -247,4 +253,24 @@ export function matchKategoriRangkaian(
       hasKeywordMatch(normalized, kw)
     );
   });
+}
+
+export function getAisleSplitIndex(cols: string[], splitAt?: number): number {
+  if (
+    typeof splitAt === 'number' &&
+    Number.isInteger(splitAt) &&
+    splitAt >= 1 &&
+    splitAt < cols.length
+  ) {
+    return splitAt;
+  }
+  if (cols.length >= 5) {
+    const first = (cols[0] || '').toUpperCase();
+    const last = (cols[cols.length - 1] || '').toUpperCase();
+    if (first === 'E' || last === 'A') {
+      return 3;
+    }
+    return 2;
+  }
+  return Math.ceil(cols.length / 2);
 }

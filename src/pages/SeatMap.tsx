@@ -30,7 +30,7 @@ import {
   SEATKA_REFRESH_EVENT,
 } from '../sheets';
 import type { SensusData, UpdateLogData } from '../sheets';
-import { formatKelasRingkas, isEksekutifClass } from '../data';
+import { formatKelasRingkas, isEksekutifClass, getAisleSplitIndex } from '../data';
 import type { SeatItem, TrainLayout } from '../types';
 import { getFavorites, isTrainFavorite, toggleTrainFavorite } from '../utils/favorites';
 import type { FavoriteTrain } from '../utils/favorites';
@@ -309,8 +309,7 @@ export default function SeatMap() {
     });
   };
 
-  const splitIdx =
-    activeCarCols.length >= 5 ? 3 : Math.ceil(activeCarCols.length / 2);
+  const splitIdx = getAisleSplitIndex(activeCarCols, activeCar?.splitAt);
   const leftCols = activeCarCols.slice(0, splitIdx);
   const rightCols = activeCarCols.slice(splitIdx);
   const seatBtnSize =

@@ -11,6 +11,8 @@ import {
   Loader2,
   Star,
   PanelTop,
+  Camera,
+  ExternalLink,
 } from 'lucide-react';
 import { kategoriKursi, matchKategoriRangkaian, formatKelasRingkas, isEksekutifClass } from '../data';
 import {
@@ -152,20 +154,33 @@ export default function DetailKategori() {
             </Link>
           </div>
 
-          <div>
-            <span
-              className={`inline-block text-[11px] font-bold uppercase tracking-wider text-white px-2.5 py-1 rounded mb-3 ${
-                isEksekutif ? 'bg-blue-600' : 'bg-kai'
-              }`}
-            >
-              {kategori.kodeKelas}
-            </span>
-            <h1 className="text-2xl md:text-4xl font-extrabold text-white tracking-tight">
-              {kategori.nama}
-            </h1>
-            <p className="text-slate-200 text-xs md:text-sm mt-1.5 font-medium">
-              Formasi {kategori.formasiKursi}
-            </p>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div>
+              <span
+                className={`inline-block text-[11px] font-bold uppercase tracking-wider text-white px-2.5 py-1 rounded mb-3 ${
+                  isEksekutif ? 'bg-blue-600' : 'bg-kai'
+                }`}
+              >
+                {kategori.kodeKelas}
+              </span>
+              <h1 className="text-2xl md:text-4xl font-extrabold text-white tracking-tight">
+                {kategori.nama}
+              </h1>
+              <p className="text-slate-200 text-xs md:text-sm mt-1.5 font-medium">
+                Formasi {kategori.formasiKursi}
+              </p>
+            </div>
+            {kategori.img ? (
+              <p className="inline-flex items-center gap-1.5 text-xs text-slate-300 font-medium shrink-0">
+                <Camera size={13} className="text-slate-400" />
+                <span>Foto oleh {kategori.photoCredit || 'Kontributor SeatKA'}</span>
+              </p>
+            ) : (
+              <p className="inline-flex items-center gap-1.5 text-xs text-slate-400 font-medium shrink-0">
+                <Camera size={13} />
+                <span>Foto interior belum tersedia</span>
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -242,6 +257,81 @@ export default function DetailKategori() {
               </p>
             </div>
           </div>
+        </div>
+
+        {/* DOKUMENTASI INTERIOR & KREDIT FOTO */}
+        <div className="bg-white border border-slate-200 rounded-xl p-5 md:p-6 shadow-sm">
+          {kategori.img ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-700 shrink-0">
+                  <Camera size={18} />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Dokumentasi Interior
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Foto sampul kelas ini didokumentasikan oleh{' '}
+                    <span className="font-bold text-slate-900">
+                      {kategori.photoCredit || 'Kontributor SeatKA'}
+                    </span>
+                    . Punya foto interior resolusi lebih tajam dan rapi? Kamu bisa ikut menyumbangkannya.
+                  </p>
+                </div>
+              </div>
+              <a
+                href="https://www.instagram.com/zhary.sc/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 text-xs font-bold bg-slate-900 text-white px-4 py-2 rounded-lg hover:bg-slate-800 transition-colors shrink-0 whitespace-nowrap"
+              >
+                Kirim Foto via IG <ExternalLink size={13} />
+              </a>
+            </div>
+          ) : (
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5">
+                <div
+                  className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 border ${
+                    isEksekutif
+                      ? 'bg-blue-50 border-blue-200 text-blue-600'
+                      : 'bg-orange-50 border-orange-200 text-kai'
+                  }`}
+                >
+                  <Camera size={19} />
+                </div>
+                <div>
+                  <h2 className="text-sm md:text-base font-bold text-slate-900">
+                    SeatKA Butuh Dokumentasi Berkualitas
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                    Kelas <span className="font-semibold text-slate-800">{kategori.nama}</span> belum memiliki foto sampul interior. Bantu kami dengan foto kabin yang terang, jernih, posisi horisontal (landscape), dan tidak memperlihatkan wajah penumpang lain. Kontributor terpilih akan mendapat kredit permanen <span className="font-semibold text-slate-800">Foto oleh @akunmu</span> di halaman ini.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+                <a
+                  href="https://www.instagram.com/zhary.sc/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`inline-flex items-center justify-center gap-1.5 text-xs font-bold text-white px-4 py-2.5 rounded-lg transition-colors whitespace-nowrap ${
+                    isEksekutif
+                      ? 'bg-blue-600 hover:bg-blue-700'
+                      : 'bg-kai hover:bg-[#d97318]'
+                  }`}
+                >
+                  Kirim ke @zhary.sc <ExternalLink size={13} />
+                </a>
+                <Link
+                  to="/sensus"
+                  className="inline-flex items-center justify-center gap-1.5 text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 px-3.5 py-2.5 rounded-lg hover:border-slate-900 hover:text-slate-900 transition-colors whitespace-nowrap"
+                >
+                  Lewat Sensus
+                </Link>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* DAFTAR KERETA YANG MENGGUNAKAN RANGKAIAN INI */}

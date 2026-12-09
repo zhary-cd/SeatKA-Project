@@ -13,6 +13,7 @@ export interface CarLayout {
   name: string;
   rows: number;
   cols: string[];
+  splitAt?: number;
   reverse?: boolean;
   items: Record<string, SeatItem>;
 }

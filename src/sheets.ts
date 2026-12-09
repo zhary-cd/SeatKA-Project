@@ -8,7 +8,7 @@ const URL_DAFTAR_KA =
 const URL_STASIUN =
   'https://docs.google.com/spreadsheets/d/e/2PACX-1vRNUX7-N755OVj8Hd-__iOCziD8SgynZGhQovSdT0aCf98TAko_cTUT15yx22qCJQQelmzIPauj-Nlc/pub?gid=1459772046&single=true&output=csv';
 const URL_SENSUS =
-  'https://docs.google.com/spreadsheets/d/e/2PACX-1vRNUX7-N755OVj8Hd-__iOCziD8SgynZGhQovSdT0aCf98TAko_cTUT15yx22qCJQQelmzIPauj-Nlc/pub?gid=758591430&single=true&output=csv';
+  'https://docs.google.com/spreadsheets/d/e/2PACX-1vRNUX7-N755OVj8Hd-__iOCziD8SgynZGhQovSdT0aCf98TAko_cTUT15yx22qCJQQelmzIPauj-Nlc/pub?gid=256183008&single=true&output=csv';
 const URL_UPDATE_LOG =
   'https://docs.google.com/spreadsheets/d/e/2PACX-1vRNUX7-N755OVj8Hd-__iOCziD8SgynZGhQovSdT0aCf98TAko_cTUT15yx22qCJQQelmzIPauj-Nlc/pub?gid=440686723&single=true&output=csv';
 const URL_DENAH_KURSI =
@@ -37,6 +37,8 @@ export interface SensusData {
   Timestamp: string;
   Nama_Kereta: string;
   Nomor_Perjalanan: string;
+  Tanggal_Perjalanan?: string;
+  Jenis_Rangkaian?: string;
   Nomor_Kursi: string;
   Huruf_Kursi: string;
   Gerbong: string;
@@ -368,16 +370,27 @@ export const fetchSensusData = async (forceRefresh = false): Promise<SensusData[
     ONE_DAY_MS,
     async () => {
       const rows =
-        (await fetchGasSheetIfConfigured<SensusData>('sensus', forceRefresh)) ??
-        (await fetchCsvWithTimeout<SensusData>(URL_SENSUS, 9000, forceRefresh));
+        (await fetchGasSheetIfConfigured<Record<string, unknown>>('sensus', forceRefresh)) ??
+        (await fetchCsvWithTimeout<Record<string, unknown>>(URL_SENSUS, 9000, forceRefresh));
+
+      const pick = (row: Record<string, unknown>, keys: string[]): string => {
+        for (const key of keys) {
+          const val = row[key];
+          if (val !== undefined && val !== null && String(val).trim() !== '') {
+            return String(val).trim();
+          }
+        }
+        return '';
+      };
 
       const parseDate = (dateStr: string) => {
         if (!dateStr) return 0;
         try {
-          const [datePart, timePart] = String(dateStr).split(' ');
-          if (!datePart || !timePart) return 0;
+          const [datePart, timePart] = String(dateStr).trim().split(' ');
+          if (!datePart) return 0;
           const [day, month, year] = datePart.split('/');
-          const [hour, minute, second] = timePart.split('.');
+          if (!day || !month || !year) return 0;
+          const [hour = '00', minute = '00', second = '00'] = (timePart || '').split(/[.:]/);
           return new Date(`${year}-${month}-${day}T${hour}:${minute}:${second}`).getTime() || 0;
         } catch {
           return 0;
@@ -385,26 +398,69 @@ export const fetchSensusData = async (forceRefresh = false): Promise<SensusData[
       };
 
       return [...rows]
-        .map((row) => ({
-          ...row,
-          Nama_Kereta: String(row.Nama_Kereta || '').trim(),
-          Nomor_Perjalanan: String(row.Nomor_Perjalanan || '').trim(),
-          Nomor_Kursi: String(row.Nomor_Kursi || '').trim(),
-          Huruf_Kursi: String(row.Huruf_Kursi || '').trim(),
-          Gerbong: String(row.Gerbong || '').trim(),
-          Keadaan_Jendela: String(row.Keadaan_Jendela || '').trim(),
-          Arah_Hadap: String(row.Arah_Hadap || '').trim(),
-          Sisi_AD: String(row.Sisi_AD || '').trim(),
-          Catatan: String(row.Catatan || '').trim(),
-          Dokumentasi: String(row.Dokumentasi || '').trim(),
-          Username_Instagram: String(row.Username_Instagram || '').trim(),
-          Status_Review: normalizeSensusStatus(row.Status_Review),
-          Note_Moderasi: String(
-            (row as SensusData & { 'Note Moderasi'?: string })['Note Moderasi'] ||
-              row.Note_Moderasi ||
-              ''
-          ).trim(),
-        }))
+        .map((row) => {
+          const timestamp = pick(row, ['Timestamp']);
+          const namaKereta = pick(row, ['Nama Kereta', 'Nama_Kereta']);
+          const nomorPerjalanan = pick(row, ['Nomor Perjalanan', 'Nomor_Perjalanan']);
+          const tanggalPerjalanan = pick(row, ['Tanggal Perjalanan', 'Tanggal_Perjalanan']).replace(
+            /\s+00[:.]00(?:[:.]00)?$/,
+            ''
+          );
+          const jenisRangkaian = pick(row, [
+            'Jenis Rangkaian / Kelas',
+            'Jenis_Rangkaian',
+            'Kelas',
+          ]);
+          const usernamePelapor = pick(row, [
+            'Username Pelapor',
+            'Username_Instagram',
+            'Username',
+          ]);
+          const arahHadap = pick(row, ['Arah Hadap Kursi', 'Arah_Hadap']);
+          const gerbong = pick(row, ['Gerbong']);
+          const nomorKursi = pick(row, ['Nomor Kursi', 'Nomor_Kursi']);
+          const hurufKursi = pick(row, ['Huruf Kursi', 'Huruf_Kursi']);
+          const keadaanJendela = pick(row, ['Keadaan Jendela', 'Keadaan_Jendela']);
+          const sisiAD = pick(row, [
+            'Posisi Kolom A dan D (menurut arah laju kereta)',
+            'Posisi Kolom A dan D',
+            'Sisi_AD',
+          ]);
+          const catatan = pick(row, ['Catatan']);
+          const dokumentasi = pick(row, ['Dokumentasi Foto', 'Dokumentasi']);
+          const statusReview = normalizeSensusStatus(
+            pick(row, ['Status_Review', 'Status Review'])
+          );
+          const noteModerasi = pick(row, ['Note Moderasi', 'Note_Moderasi']);
+
+          return {
+            Timestamp: timestamp,
+            Nama_Kereta: namaKereta,
+            Nomor_Perjalanan: nomorPerjalanan,
+            Tanggal_Perjalanan: tanggalPerjalanan,
+            Jenis_Rangkaian: jenisRangkaian,
+            Nomor_Kursi: nomorKursi,
+            Huruf_Kursi: hurufKursi,
+            Gerbong: gerbong,
+            Keadaan_Jendela: keadaanJendela,
+            Arah_Hadap: arahHadap,
+            Sisi_AD: sisiAD,
+            Catatan: catatan,
+            Dokumentasi: dokumentasi,
+            Username_Instagram: usernamePelapor,
+            Status_Review: statusReview,
+            Note_Moderasi: noteModerasi,
+          } as SensusData;
+        })
+        .filter(
+          (item) =>
+            Boolean(
+              item.Timestamp ||
+                item.Nama_Kereta ||
+                item.Nomor_Perjalanan ||
+                item.Nomor_Kursi
+            )
+        )
         .sort((a, b) => parseDate(b.Timestamp) - parseDate(a.Timestamp));
     },
     forceRefresh
