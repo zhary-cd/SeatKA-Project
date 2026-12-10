@@ -27,6 +27,7 @@ import {
   EyeOff,
   ArrowLeft,
   Layers,
+  Minus,
 } from 'lucide-react';
 import type {
   CarLayout,
@@ -37,8 +38,16 @@ import type {
   TrainsetType,
   WindowStatus,
 } from '../types';
-import { fetchDenahByNomor, fetchKeretaData } from '../sheets';
-import type { KeretaData } from '../sheets';
+import {
+  fetchDenahByNomor,
+  fetchKeretaData,
+  fetchStasiunData,
+  buildStationMap,
+  buildReverseStationMap,
+  resolveStationCode,
+  resolveRelasiCodes,
+} from '../sheets';
+import type { KeretaData, StasiunData } from '../sheets';
 import { decodeTrainLayout, encodeTrainLayout } from '../utils/seatLayoutCodec';
 import { getAisleSplitIndex } from '../data';
 
@@ -48,8 +57,11 @@ type BrushAction =
   | { kind: 'remove' }
   | { kind: 'restore' };
 
+type CarClass = 'Ekonomi' | 'Eksekutif';
+
 interface CarTemplateSpec {
   id: string;
+  kelas: CarClass;
   label: string;
   cols: string[];
   splitAt?: number;
@@ -60,6 +72,7 @@ interface CarTemplateSpec {
 const CAR_TEMPLATES: CarTemplateSpec[] = [
   {
     id: 'ekonomi-pso',
+    kelas: 'Ekonomi',
     label: 'Ekonomi PSO AB–CDE (2-3 · 22 Baris)',
     cols: ['A', 'B', 'C', 'D', 'E'],
     rows: 22,
@@ -67,6 +80,7 @@ const CAR_TEMPLATES: CarTemplateSpec[] = [
   },
   {
     id: 'ekonomi-pso-abc-de',
+    kelas: 'Ekonomi',
     label: 'Ekonomi PSO ABC–DE (3-2 · 22 Baris)',
     cols: ['A', 'B', 'C', 'D', 'E'],
     splitAt: 3,
@@ -75,6 +89,7 @@ const CAR_TEMPLATES: CarTemplateSpec[] = [
   },
   {
     id: 'ekonomi-pso-reverse',
+    kelas: 'Ekonomi',
     label: 'Ekonomi PSO EDC–BA (3-2 · 22 Baris)',
     cols: ['E', 'D', 'C', 'B', 'A'],
     rows: 22,
@@ -82,6 +97,7 @@ const CAR_TEMPLATES: CarTemplateSpec[] = [
   },
   {
     id: 'ekonomi-premium',
+    kelas: 'Ekonomi',
     label: 'Ekonomi Premium (2-2 · 20 Baris)',
     cols: ['A', 'B', 'C', 'D'],
     rows: 20,
@@ -89,6 +105,7 @@ const CAR_TEMPLATES: CarTemplateSpec[] = [
   },
   {
     id: 'ekonomi-new-gen-modifikasi',
+    kelas: 'Ekonomi',
     label: 'Ekonomi New Gen Modifikasi (2-2 · 18 Baris)',
     cols: ['A', 'B', 'C', 'D'],
     rows: 18,
@@ -96,6 +113,7 @@ const CAR_TEMPLATES: CarTemplateSpec[] = [
   },
   {
     id: 'ekonomi-ssng',
+    kelas: 'Ekonomi',
     label: 'Ekonomi New Gen SSNG (2-2 · 18 Baris)',
     cols: ['A', 'B', 'C', 'D'],
     rows: 18,
@@ -103,6 +121,7 @@ const CAR_TEMPLATES: CarTemplateSpec[] = [
   },
   {
     id: 'eksekutif-biru-muda',
+    kelas: 'Eksekutif',
     label: 'Eksekutif Biru Muda (2-2 · 13 Baris)',
     cols: ['A', 'B', 'C', 'D'],
     rows: 13,
@@ -110,12 +129,74 @@ const CAR_TEMPLATES: CarTemplateSpec[] = [
   },
   {
     id: 'eksekutif-ssng',
+    kelas: 'Eksekutif',
     label: 'Eksekutif New Gen SSNG (2-2 · 13 Baris)',
     cols: ['A', 'B', 'C', 'D'],
     rows: 13,
     facingMode: 'forward',
   },
 ];
+
+const EKONOMI_TEMPLATES = CAR_TEMPLATES.filter((t) => t.kelas === 'Ekonomi');
+const EKSEKUTIF_TEMPLATES = CAR_TEMPLATES.filter((t) => t.kelas === 'Eksekutif');
+
+function detectCarClass(name: string): CarClass | null {
+  const low = name.toLowerCase();
+  if (/\b(eks|ekse|eksekutif|k1)\b/.test(low)) return 'Eksekutif';
+  if (/\b(eko|ekonomi|k3|pso|premium)\b/.test(low)) return 'Ekonomi';
+  return null;
+}
+
+function getNextCarId(existingCars: CarLayout[]): string {
+  const existingNums = existingCars.map((c) => {
+    const m = c.id.match(/^P(\d+)$/);
+    return m ? parseInt(m[1], 10) : 0;
+  });
+  const nextNum = Math.max(existingCars.length, ...existingNums, 0) + 1;
+  return `P${nextNum}`;
+}
+
+function getNextClassCarName(
+  kelas: CarClass,
+  existingCars: CarLayout[],
+  existingTrainset: TrainsetItem[]
+): string {
+  const usedNums = new Set<number>();
+  const regex =
+    kelas === 'Eksekutif'
+      ? /^(?:eksekutif|eks|ekse)\s*(\d+)$/i
+      : /^(?:ekonomi|eko)\s*(\d+)$/i;
+
+  existingCars.forEach((c) => {
+    const m = c.name.trim().match(regex);
+    if (m) usedNums.add(parseInt(m[1], 10));
+  });
+  existingTrainset.forEach((ts) => {
+    const m = ts.name.trim().match(regex);
+    if (m) usedNums.add(parseInt(m[1], 10));
+  });
+
+  let n = 1;
+  while (usedNums.has(n)) n += 1;
+  return `${kelas} ${n}`;
+}
+
+function buildTemplateSeats(tpl: CarTemplateSpec): Record<string, SeatItem> {
+  const items: Record<string, SeatItem> = {};
+  for (let rowNum = 1; rowNum <= tpl.rows; rowNum += 1) {
+    let facing: FacingStatus = 'Depan';
+    if (tpl.facingMode === 'split-half') {
+      facing = rowNum <= Math.ceil(tpl.rows / 2) ? 'Depan' : 'Belakang';
+    } else if (tpl.facingMode === 'alternating') {
+      facing = rowNum % 2 === 1 ? 'Belakang' : 'Depan';
+    }
+    tpl.cols.forEach((col) => {
+      const id = `${rowNum}${col}`;
+      items[id] = { id, window: 'Full', facing };
+    });
+  }
+  return items;
+}
 
 const EDITOR_SESSION_KEY = 'seatka_editor_session';
 
@@ -277,8 +358,10 @@ interface EditorWorkspaceProps {
 
 function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspaceProps) {
   const [daftarKA, setDaftarKA] = useState<KeretaData[]>([]);
+  const [stasiunList, setStasiunList] = useState<StasiunData[]>([]);
   const [selectedKA, setSelectedKA] = useState<string>('');
   const [loadingExisting, setLoadingExisting] = useState(false);
+  const [syncingMeta, setSyncingMeta] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const [trainMeta, setTrainMeta] = useState({
@@ -312,25 +395,39 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
   // Paste JSON Modal
   const [showImportModal, setShowImportModal] = useState(false);
   const [jsonInput, setJsonInput] = useState('');
-  const [selectedTemplateId, setSelectedTemplateId] = useState(CAR_TEMPLATES[0].id);
+  const [selectedEkoTemplateId, setSelectedEkoTemplateId] = useState(EKONOMI_TEMPLATES[0].id);
+  const [selectedEksTemplateId, setSelectedEksTemplateId] = useState(EKSEKUTIF_TEMPLATES[0].id);
 
   useEffect(() => {
-    const getKA = async () => {
+    const getMasterData = async () => {
       try {
-        const data = await fetchKeretaData();
-        setDaftarKA(data);
+        const [kaData, stData] = await Promise.all([
+          fetchKeretaData(),
+          fetchStasiunData().catch(() => [] as StasiunData[]),
+        ]);
+        setDaftarKA(kaData);
+        setStasiunList(stData);
       } catch (err) {
-        console.error('Gagal load data KA', err);
+        console.error('Gagal load data master KA', err);
       }
     };
-    getKA();
+    getMasterData();
   }, []);
+
+  const stationMaps = useMemo(
+    () => ({
+      map: buildStationMap(stasiunList),
+      rev: buildReverseStationMap(stasiunList),
+    }),
+    [stasiunList]
+  );
 
   useEffect(() => {
     if (activeCar) {
       setColsInput(activeCar.cols.join(''));
       setRowsInput(activeCar.rows);
       setIsReverse(Boolean(activeCar.reverse));
+      setBatchTargetRow((r) => Math.min(activeCar.rows, Math.max(1, r)));
     }
   }, [activeCarId]);
 
@@ -371,23 +468,61 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
         tipeRangkaian: ka.Tipe_Rangkaian || ka.Tipe_Kursi || '',
       });
       const tipeLower = (ka.Tipe_Rangkaian || ka.Tipe_Kursi || '').toLowerCase();
-      const matchedTpl = CAR_TEMPLATES.find((t) => {
+      const matchedEko = EKONOMI_TEMPLATES.find((t) => {
         if (t.id === 'ekonomi-pso') return tipeLower.includes('pso');
         if (t.id === 'ekonomi-premium') return tipeLower.includes('premium');
         if (t.id === 'ekonomi-new-gen-modifikasi') return tipeLower.includes('modifikasi') || tipeLower.includes('retrofit');
         if (t.id === 'ekonomi-ssng') return tipeLower.includes('ekonomi') && tipeLower.includes('ssng');
-        const isEks = tipeLower.includes('eksekutif') || /\beks\b/.test(tipeLower) || tipeLower.includes('ekse');
-        if (t.id === 'eksekutif-ssng') return isEks && tipeLower.includes('ssng');
-        if (t.id === 'eksekutif-biru-muda') return isEks && !tipeLower.includes('ssng');
         return false;
       });
-      if (matchedTpl) setSelectedTemplateId(matchedTpl.id);
+      if (matchedEko) setSelectedEkoTemplateId(matchedEko.id);
+
+      const isEks = tipeLower.includes('eksekutif') || /\beks\b/.test(tipeLower) || tipeLower.includes('ekse');
+      if (isEks) {
+        setSelectedEksTemplateId(
+          tipeLower.includes('ssng') ? 'eksekutif-ssng' : 'eksekutif-biru-muda'
+        );
+      }
       setTrainset([]);
       setIncludeTrainset(false);
       setCars([]);
       setActiveCarId('');
       setSelectedSeatId(null);
     }
+  };
+
+  const normalizeLayoutToStationCodes = (
+    layout: TrainLayout,
+    masterKA?: KeretaData
+  ): TrainLayout => {
+    const masterStations = masterKA?.Rute_Stasiun
+      ? masterKA.Rute_Stasiun.split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+    const rawStations = masterStations.length > 0 ? masterStations : layout.stations || [];
+    const codeStations = rawStations.map((st) =>
+      resolveStationCode(st, stationMaps.map, stationMaps.rev)
+    );
+
+    const masterRelasi =
+      masterKA?.Kode_Keberangkatan && masterKA?.Kode_Tujuan
+        ? `${masterKA.Kode_Keberangkatan} - ${masterKA.Kode_Tujuan}`
+        : '';
+    const rawRelasi = masterRelasi || layout.relasi || '';
+    const fallbackRelasi =
+      codeStations.length >= 2
+        ? `${codeStations[0]} - ${codeStations[codeStations.length - 1]}`
+        : '';
+    const codeRelasi =
+      resolveRelasiCodes(rawRelasi, stationMaps.map, stationMaps.rev) || fallbackRelasi;
+
+    return {
+      ...layout,
+      namaKa: masterKA?.Nama_KA || layout.namaKa,
+      tipeRangkaian:
+        masterKA?.Tipe_Rangkaian || masterKA?.Tipe_Kursi || layout.tipeRangkaian || '',
+      relasi: codeRelasi,
+      stations: codeStations,
+    };
   };
 
   const handleLoadExistingDenah = async () => {
@@ -398,10 +533,16 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
     }
     setLoadingExisting(true);
     try {
-      const existing = await fetchDenahByNomor(targetNomor, { forceRefresh: true });
+      const existing = await fetchDenahByNomor(targetNomor, {
+        forceRefresh: true,
+        preserveStationCodes: true,
+      });
       if (existing) {
         applyTrainLayout(existing);
-        showToast(`Denah KA ${targetNomor} berhasil dimuat.`);
+        if (daftarKA.some((k) => String(k.Nomor_KA).trim() === targetNomor)) {
+          setSelectedKA(targetNomor);
+        }
+        showToast(`Denah KA ${targetNomor} dimuat (kode stasiun sinkron dengan Sheet).`);
       } else {
         showToast(`Belum ada denah tersimpan untuk KA ${targetNomor}.`);
       }
@@ -409,6 +550,59 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
       showToast('Gagal memuat denah dari database.');
     } finally {
       setLoadingExisting(false);
+    }
+  };
+
+  const handleSyncMetaFromSheet = async () => {
+    const targetNomor = trainMeta.nomorKa.trim() || selectedKA.trim();
+    if (!targetNomor) {
+      showToast('Pilih atau isi Nomor KA terlebih dahulu.');
+      return;
+    }
+    setSyncingMeta(true);
+    try {
+      const [freshKA, freshStasiun] = await Promise.all([
+        fetchKeretaData(true),
+        fetchStasiunData(true).catch(() => stasiunList),
+      ]);
+      setDaftarKA(freshKA);
+      setStasiunList(freshStasiun);
+
+      const ka = freshKA.find((k) => String(k.Nomor_KA).trim() === targetNomor);
+      if (!ka) {
+        showToast(`KA ${targetNomor} tidak ditemukan di tab Database Kereta.`);
+        return;
+      }
+
+      const stMap = buildStationMap(freshStasiun);
+      const revMap = buildReverseStationMap(freshStasiun);
+      const codeStations = (ka.Rute_Stasiun || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((s) => resolveStationCode(s, stMap, revMap));
+      const codeRelasi =
+        ka.Kode_Keberangkatan && ka.Kode_Tujuan
+          ? resolveRelasiCodes(
+              `${ka.Kode_Keberangkatan} - ${ka.Kode_Tujuan}`,
+              stMap,
+              revMap
+            )
+          : '';
+
+      setSelectedKA(ka.Nomor_KA);
+      setTrainMeta({
+        nomorKa: ka.Nomor_KA,
+        namaKa: ka.Nama_KA,
+        tipeRangkaian: ka.Tipe_Rangkaian || ka.Tipe_Kursi || '',
+        relasi: codeRelasi,
+        stations: codeStations.join(', '),
+      });
+      showToast(`Info KA ${ka.Nomor_KA} disinkronkan dari Database Kereta (denah kursi tetap aman).`);
+    } catch {
+      showToast('Gagal menyinkronkan data dari sheet.');
+    } finally {
+      setSyncingMeta(false);
     }
   };
 
@@ -420,10 +614,15 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
         showToast('Format JSON denah tidak dikenali.');
         return;
       }
-      applyTrainLayout(decoded);
+      const matchedKA = daftarKA.find(
+        (k) => String(k.Nomor_KA).trim() === String(decoded.nomorKa).trim()
+      );
+      const normalized = normalizeLayoutToStationCodes(decoded, matchedKA);
+      applyTrainLayout(normalized);
+      if (matchedKA) setSelectedKA(matchedKA.Nomor_KA);
       setShowImportModal(false);
       setJsonInput('');
-      showToast('JSON berhasil diimpor & siap dikompres ke format v2.');
+      showToast('JSON berhasil diimpor & rute disesuaikan ke kode stasiun.');
     } catch {
       showToast('JSON tidak valid. Periksa kembali tanda kutip atau kurung.');
     }
@@ -575,21 +774,16 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
     );
   };
 
-  const addCar = () => {
-    const existingNums = cars.map((c) => {
-      const m = c.id.match(/^P(\d+)$/);
-      return m ? parseInt(m[1], 10) : 0;
-    });
-    const nextNum = Math.max(cars.length, ...existingNums, 0) + 1;
-    const newId = `P${nextNum}`;
-    const newName = `Gerbong ${nextNum}`;
-    const colsArr = colsInput.toUpperCase().replace(/[^A-Z]/g, '').split('');
+  const addCar = (kelas: CarClass) => {
+    const newId = getNextCarId(cars);
+    const newName = getNextClassCarName(kelas, cars, trainset);
+    const defaultRows = kelas === 'Eksekutif' ? 13 : 20;
     const newCar: CarLayout = {
       id: newId,
       name: newName,
-      rows: rowsInput,
-      cols: colsArr.length ? colsArr : ['A', 'B', 'C', 'D'],
-      reverse: isReverse,
+      rows: defaultRows,
+      cols: ['A', 'B', 'C', 'D'],
+      reverse: false,
       items: {},
     };
     setCars((prev) => [...prev, newCar]);
@@ -602,13 +796,9 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
 
   const duplicateActiveCar = () => {
     if (!activeCar) return;
-    const existingNums = cars.map((c) => {
-      const m = c.id.match(/^P(\d+)$/);
-      return m ? parseInt(m[1], 10) : 0;
-    });
-    const nextNum = Math.max(cars.length, ...existingNums, 0) + 1;
-    const newId = `P${nextNum}`;
-    const newName = `Gerbong ${nextNum}`;
+    const newId = getNextCarId(cars);
+    const carClass: CarClass = detectCarClass(activeCar.name) || 'Ekonomi';
+    const newName = getNextClassCarName(carClass, cars, trainset);
     const clonedItems: Record<string, SeatItem> = {};
     Object.entries(activeCar.items).forEach(([k, v]) => {
       clonedItems[k] = { ...v };
@@ -617,6 +807,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
       ...activeCar,
       id: newId,
       name: newName,
+      nomorSeri: undefined,
       cols: [...activeCar.cols],
       items: clonedItems,
     };
@@ -649,6 +840,13 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
     );
   };
 
+  const setActiveCarNomorSeri = (newSeri: string) => {
+    if (!activeCar) return;
+    setCars((prev) =>
+      prev.map((c) => (c.id === activeCar.id ? { ...c, nomorSeri: newSeri } : c))
+    );
+  };
+
   const syncTrainsetFromCars = () => {
     setIncludeTrainset(true);
     setTrainset((prev) => {
@@ -658,21 +856,56 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
         .map((c) => ({ type: 'Kursi' as const, name: c.name, carId: c.id }));
       return [...prev, ...missingCars];
     });
-    showToast('Susunan rangkaian disinkronkan dengan daftar gerbong.');
+    showToast('Susunan rangkaian disinkronkan dengan daftar kereta.');
   };
 
-  const addNonPassenger = (type: TrainsetType) => {
+  const addNonPassenger = (type: TrainsetType, placeholderClass: CarClass = 'Eksekutif') => {
     let name = '';
     if (type === 'Loko') name = 'Loko';
     if (type === 'Pembangkit') name = 'Pembangkit';
-    if (type === 'Makan') name = 'Kereta Makan';
+    if (type === 'Makan') name = 'Restorasi';
     if (type === 'Bagasi') name = 'Bagasi';
     if (type === 'BelumTersedia') {
-      const existingCount = trainset.filter((t) => t.type === 'BelumTersedia').length;
-      name = `Eksekutif ${existingCount + 1}`;
+      name = getNextClassCarName(placeholderClass, cars, trainset);
     }
     setIncludeTrainset(true);
     setTrainset((prev) => [...prev, { type, name }]);
+  };
+
+  const convertPlaceholderToCar = (index: number) => {
+    const target = trainset[index];
+    if (!target || target.type !== 'BelumTersedia') return;
+
+    const detected = detectCarClass(target.name) || 'Eksekutif';
+    const tplId = detected === 'Eksekutif' ? selectedEksTemplateId : selectedEkoTemplateId;
+    const tpl =
+      CAR_TEMPLATES.find((t) => t.id === tplId) ||
+      (detected === 'Eksekutif' ? EKSEKUTIF_TEMPLATES[0] : EKONOMI_TEMPLATES[0]);
+
+    const newId = getNextCarId(cars);
+    const cleanName = target.name.trim() || getNextClassCarName(detected, cars, trainset);
+    const newCar: CarLayout = {
+      id: newId,
+      name: cleanName,
+      rows: tpl.rows,
+      cols: [...tpl.cols],
+      ...(tpl.splitAt ? { splitAt: tpl.splitAt } : {}),
+      reverse: false,
+      items: buildTemplateSeats(tpl),
+    };
+
+    setCars((prev) => [...prev, newCar]);
+    setTrainset((prev) =>
+      prev.map((item, idx) =>
+        idx === index ? { type: 'Kursi', name: cleanName, carId: newId } : item
+      )
+    );
+    setActiveCarId(newId);
+    setColsInput(tpl.cols.join(''));
+    setRowsInput(tpl.rows);
+    setIsReverse(false);
+    setSelectedSeatId(null);
+    showToast(`"${cleanName}" diubah menjadi kereta berdenah (${tpl.label}).`);
   };
 
   const renameTrainsetItem = (index: number, nextName: string) => {
@@ -685,29 +918,11 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
     const tpl = CAR_TEMPLATES.find((t) => t.id === templateId);
     if (!tpl) return;
 
-    const newItems: Record<string, SeatItem> = {};
-    for (let rowNum = 1; rowNum <= tpl.rows; rowNum += 1) {
-      let facing: FacingStatus = 'Depan';
-      if (tpl.facingMode === 'split-half') {
-        facing = rowNum <= Math.ceil(tpl.rows / 2) ? 'Depan' : 'Belakang';
-      } else if (tpl.facingMode === 'alternating') {
-        facing = rowNum % 2 === 1 ? 'Depan' : 'Belakang';
-      }
-
-      tpl.cols.forEach((col) => {
-        const id = `${rowNum}${col}`;
-        newItems[id] = { id, window: 'Full', facing };
-      });
-    }
+    const newItems = buildTemplateSeats(tpl);
 
     if (!activeCar || createNew) {
-      const existingNums = cars.map((c) => {
-        const m = c.id.match(/^P(\d+)$/);
-        return m ? parseInt(m[1], 10) : 0;
-      });
-      const nextNum = Math.max(cars.length, ...existingNums, 0) + 1;
-      const newId = `P${nextNum}`;
-      const newName = `Gerbong ${nextNum}`;
+      const newId = getNextCarId(cars);
+      const newName = getNextClassCarName(tpl.kelas, cars, trainset);
       const newCar: CarLayout = {
         id: newId,
         name: newName,
@@ -946,9 +1161,25 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
             </div>
 
             <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-              <h3 className="font-bold text-slate-800 mb-3 border-b pb-2 text-xs uppercase tracking-wider">
-                Info Kereta
-              </h3>
+              <div className="flex items-center justify-between gap-2 mb-2 pb-2 border-b">
+                <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wider">
+                  Info Kereta
+                </h3>
+                <button
+                  type="button"
+                  onClick={handleSyncMetaFromSheet}
+                  disabled={syncingMeta}
+                  className="text-[10px] font-bold px-2 py-1 rounded-md bg-orange-50 text-kai border border-orange-200 hover:bg-orange-100 inline-flex items-center gap-1 disabled:opacity-50"
+                  title="Tarik ulang nama KA, tipe, relasi & rute terbaru dari tab Database Kereta tanpa menghapus kursi"
+                >
+                  <RefreshCw size={11} className={syncingMeta ? 'animate-spin' : ''} />
+                  {syncingMeta ? 'Sync...' : 'Sync Sheet'}
+                </button>
+              </div>
+              <p className="text-[10px] text-slate-400 leading-snug mb-3">
+                Di halaman Denah Kursi, nama, tipe, relasi, dan rute otomatis ikut tab <span className="font-semibold text-slate-600">Database Kereta</span>. Editor menyimpan kode stasiun.
+              </p>
+
               <label className="block text-[11px] font-bold text-slate-500 mb-1">Nomor KA</label>
               <input
                 type="text"
@@ -974,21 +1205,25 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                 className="w-full border border-slate-200 bg-slate-50 p-2 rounded mb-2 text-sm focus:border-kai outline-none"
               />
 
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">Relasi</label>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                Relasi (Kode Stasiun)
+              </label>
               <input
                 type="text"
+                placeholder="mis. GMR - SDR"
                 value={trainMeta.relasi}
                 onChange={(e) => setTrainMeta({ ...trainMeta, relasi: e.target.value })}
-                className="w-full border border-slate-200 bg-slate-50 p-2 rounded mb-2 text-sm focus:border-kai outline-none"
+                className="w-full border border-slate-200 bg-slate-50 p-2 rounded mb-2 text-sm font-mono focus:border-kai outline-none"
               />
 
               <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                Rute Stasiun (Pisah Koma)
+                Rute Stasiun (Kode Stasiun, Pisah Koma)
               </label>
               <textarea
+                placeholder="mis. GMR, JNG, BKS, BD"
                 value={trainMeta.stations}
                 onChange={(e) => setTrainMeta({ ...trainMeta, stations: e.target.value })}
-                className="w-full border border-slate-200 bg-slate-50 p-2 rounded text-sm resize-none focus:border-kai outline-none"
+                className="w-full border border-slate-200 bg-slate-50 p-2 rounded text-sm font-mono resize-none focus:border-kai outline-none"
                 rows={2}
               />
             </div>
@@ -1021,7 +1256,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
               {!includeTrainset ? (
                 <div className="text-center py-4 px-2 bg-slate-50 border border-dashed border-slate-200 rounded-xl">
                   <p className="text-[11px] text-slate-500 leading-relaxed mb-3">
-                    Susunan rangkaian dilewati — JSON hanya menyimpan denah kursi gerbong agar lebih ringkas.
+                    Susunan rangkaian dilewati — JSON hanya menyimpan denah kursi per kereta agar lebih ringkas.
                   </p>
                   <button
                     type="button"
@@ -1033,55 +1268,76 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                 </div>
               ) : (
                 <>
-                  <div className="flex flex-wrap gap-1.5 mb-3">
-                    <button
-                      type="button"
-                      onClick={() => addNonPassenger('Loko')}
-                      className="text-[11px] bg-slate-100 border border-slate-200 text-slate-600 hover:bg-slate-200 px-2 py-1.5 rounded flex items-center gap-1 font-medium"
-                    >
-                      <Train size={12} /> + Loko
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => addNonPassenger('Pembangkit')}
-                      className="text-[11px] bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 px-2 py-1.5 rounded flex items-center gap-1 font-medium"
-                    >
-                      <Zap size={12} /> + Pembangkit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => addNonPassenger('Makan')}
-                      className="text-[11px] bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100 px-2 py-1.5 rounded flex items-center gap-1 font-medium"
-                    >
-                      <Utensils size={12} /> + Makan
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => addNonPassenger('Bagasi')}
-                      className="text-[11px] bg-sky-50 border border-sky-200 text-sky-800 hover:bg-sky-100 px-2 py-1.5 rounded flex items-center gap-1 font-medium"
-                    >
-                      <Package size={12} /> + Bagasi
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => addNonPassenger('BelumTersedia')}
-                      className="text-[11px] bg-slate-50 border border-dashed border-slate-300 text-slate-600 hover:bg-slate-100 px-2 py-1.5 rounded flex items-center gap-1 font-medium"
-                      title="Tambahkan gerbong penumpang yang belum ada sensusnya (mis. Eksekutif)"
-                    >
-                      <HelpCircle size={12} className="text-amber-500" /> + Kursi (Belum Sensus)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={syncTrainsetFromCars}
-                      className="text-[11px] bg-orange-100 border border-orange-200 text-orange-700 hover:bg-orange-200 px-2.5 py-1.5 rounded flex items-center gap-1 font-bold"
-                    >
-                      <RefreshCw size={11} /> Sinkron Gerbong
-                    </button>
+                  <div className="space-y-2.5 mb-3">
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => addNonPassenger('Loko')}
+                        className="text-[11px] bg-slate-100 border border-slate-200 text-slate-600 hover:bg-slate-200 px-2 py-1.5 rounded flex items-center gap-1 font-medium"
+                      >
+                        <Train size={12} /> + Loko
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => addNonPassenger('Pembangkit')}
+                        className="text-[11px] bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 px-2 py-1.5 rounded flex items-center gap-1 font-medium"
+                      >
+                        <Zap size={12} /> + Pembangkit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => addNonPassenger('Makan')}
+                        className="text-[11px] bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100 px-2 py-1.5 rounded flex items-center gap-1 font-medium"
+                      >
+                        <Utensils size={12} /> + Restorasi
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => addNonPassenger('Bagasi')}
+                        className="text-[11px] bg-sky-50 border border-sky-200 text-sky-800 hover:bg-sky-100 px-2 py-1.5 rounded flex items-center gap-1 font-medium"
+                      >
+                        <Package size={12} /> + Bagasi
+                      </button>
+                      <button
+                        type="button"
+                        onClick={syncTrainsetFromCars}
+                        className="text-[11px] bg-orange-100 border border-orange-200 text-orange-700 hover:bg-orange-200 px-2.5 py-1.5 rounded flex items-center gap-1 font-bold"
+                      >
+                        <RefreshCw size={11} /> Sinkron Kereta
+                      </button>
+                    </div>
+
+                    {/* Kereta Belum Disensus */}
+                    <div className="bg-amber-50/60 border border-dashed border-amber-300 rounded-xl p-2.5">
+                      <div className="flex items-center gap-1.5 text-[10px] font-bold text-amber-900 uppercase tracking-wider mb-1">
+                        <HelpCircle size={12} className="text-amber-600" />
+                        Kereta Belum Disensus (Placeholder)
+                      </div>
+                      <p className="text-[10px] text-amber-800/80 leading-snug mb-2">
+                        Untuk menampilkan posisi kereta di rangkaian meski denah kursinya belum disensus. Bisa diubah jadi denah kapan saja.
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => addNonPassenger('BelumTersedia', 'Ekonomi')}
+                          className="text-[11px] bg-white border border-orange-300 text-kai hover:bg-orange-50 px-2.5 py-1 rounded-md font-bold flex items-center gap-1"
+                        >
+                          <Plus size={12} /> Eko Belum Sensus
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => addNonPassenger('BelumTersedia', 'Eksekutif')}
+                          className="text-[11px] bg-white border border-blue-300 text-blue-700 hover:bg-blue-50 px-2.5 py-1 rounded-md font-bold flex items-center gap-1"
+                        >
+                          <Plus size={12} /> Eks Belum Sensus
+                        </button>
+                      </div>
+                    </div>
                   </div>
 
                   {trainset.length === 0 ? (
                     <div className="text-center py-5 text-slate-400 text-xs italic border-2 border-dashed border-slate-200 rounded-xl">
-                      Rangkaian kosong. Tambah item di atas atau klik Sinkron Gerbong.
+                      Rangkaian kosong. Tambah item di atas atau klik Sinkron Kereta.
                     </div>
                   ) : (
                     <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
@@ -1100,7 +1356,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                                 ? 'bg-orange-50 border-orange-300 cursor-pointer'
                                 : 'bg-white border-slate-200 cursor-pointer hover:border-slate-300'
                               : ts.type === 'BelumTersedia'
-                              ? 'bg-slate-50 border-dashed border-slate-300'
+                              ? 'bg-amber-50/40 border-dashed border-amber-300'
                               : 'bg-slate-100 border-slate-200'
                           }`}
                         >
@@ -1119,7 +1375,17 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                             )}
                           </span>
 
-                          <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                            {ts.type === 'BelumTersedia' && (
+                              <button
+                                type="button"
+                                onClick={() => convertPlaceholderToCar(i)}
+                                className="px-2 py-1 text-[10px] font-bold bg-slate-900 text-white hover:bg-slate-800 rounded transition-colors mr-0.5"
+                                title="Ubah placeholder ini menjadi kereta berdenah kursi"
+                              >
+                                Buat Denah
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => moveTrainset(i, 'up')}
@@ -1160,129 +1426,296 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
               {!activeCar ? (
                 <div className="h-full min-h-105 flex flex-col items-center justify-center text-slate-400 text-center px-4">
                   <Box size={48} className="mb-3 opacity-20" />
-                  <p className="font-medium text-slate-600">Belum ada gerbong penumpang.</p>
-                  <p className="text-xs mt-1 mb-4">
-                    Pilih template sarana cepat di bawah, tambah gerbong manual, atau klik &quot;Muat Denah Tersimpan&quot;.
+                  <p className="font-medium text-slate-600">Belum ada kereta penumpang.</p>
+                  <p className="text-xs mt-1 mb-5">
+                    Pilih template sarana kelas Ekonomi atau Eksekutif, tambah kereta kosong, atau klik &quot;Muat Denah Tersimpan&quot;.
                   </p>
-                  <div className="flex flex-col sm:flex-row items-center gap-2 mb-3 w-full max-w-md">
-                    <select
-                      value={selectedTemplateId}
-                      onChange={(e) => setSelectedTemplateId(e.target.value)}
-                      className="w-full border border-slate-200 bg-slate-50 p-2 rounded-lg text-xs font-semibold text-slate-700 outline-none focus:border-kai"
-                    >
-                      {CAR_TEMPLATES.map((tpl) => (
-                        <option key={tpl.id} value={tpl.id}>
-                          {tpl.label}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => applyCarTemplate(selectedTemplateId)}
-                      className="w-full sm:w-auto shrink-0 bg-slate-900 text-white text-xs font-bold px-3.5 py-2 rounded-lg hover:bg-slate-800 transition-colors inline-flex items-center justify-center gap-1.5"
-                    >
-                      <Layers size={14} /> Pakai Template
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={addCar}
-                    className="bg-kai text-white text-xs font-bold px-4 py-2.5 rounded-xl hover:bg-[#d97318] transition-colors inline-flex items-center gap-1.5 shadow-sm"
-                  >
-                    <Plus size={15} /> Tambah Gerbong 1 Kosong
-                  </button>
-                </div>
-              ) : (
-                <>
-                  {/* TAB GERBONG + TAMBAH + RENAME + DUPLIKAT + HAPUS */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-slate-100">
-                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                      {cars.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => {
-                            setActiveCarId(c.id);
-                            setSelectedSeatId(null);
-                          }}
-                          className={`px-3.5 py-1.5 text-xs font-bold rounded-full whitespace-nowrap transition-colors ${
-                            activeCar.id === c.id
-                              ? 'bg-slate-800 text-white'
-                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                          }`}
-                        >
-                          {c.name}
-                        </button>
-                      ))}
+
+                  <div className="w-full max-w-lg space-y-2.5 mb-4 text-left">
+                    {/* Template Ekonomi */}
+                    <div className="bg-orange-50/50 border border-orange-200 rounded-xl p-2.5 flex flex-col sm:flex-row sm:items-center gap-2">
+                      <span className="text-[11px] font-extrabold text-kai uppercase tracking-wider w-20 shrink-0">
+                        Ekonomi
+                      </span>
+                      <select
+                        value={selectedEkoTemplateId}
+                        onChange={(e) => setSelectedEkoTemplateId(e.target.value)}
+                        className="flex-1 border border-orange-200 bg-white px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 outline-none focus:border-kai"
+                      >
+                        {EKONOMI_TEMPLATES.map((tpl) => (
+                          <option key={tpl.id} value={tpl.id}>
+                            {tpl.label}
+                          </option>
+                        ))}
+                      </select>
                       <button
                         type="button"
-                        onClick={addCar}
-                        className="px-2.5 py-1.5 text-xs font-bold rounded-full whitespace-nowrap bg-orange-50 text-kai border border-orange-200 hover:bg-orange-100 inline-flex items-center gap-1"
-                        title="Tambah gerbong baru"
+                        onClick={() => applyCarTemplate(selectedEkoTemplateId, true)}
+                        className="shrink-0 bg-kai text-white text-xs font-bold px-3.5 py-1.5 rounded-lg hover:bg-[#d97318] transition-colors inline-flex items-center justify-center gap-1"
                       >
-                        <Plus size={13} /> Gerbong
+                        <Layers size={13} /> + Ekonomi
                       </button>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="text"
-                        value={activeCar.name}
-                        onChange={(e) => renameActiveCar(e.target.value)}
-                        className="w-28 border border-slate-200 bg-slate-50 px-2 py-1 rounded text-xs font-semibold text-slate-700 outline-none focus:border-kai"
-                        title="Ubah nama gerbong"
-                      />
+
+                    {/* Template Eksekutif */}
+                    <div className="bg-blue-50/50 border border-blue-200 rounded-xl p-2.5 flex flex-col sm:flex-row sm:items-center gap-2">
+                      <span className="text-[11px] font-extrabold text-blue-700 uppercase tracking-wider w-20 shrink-0">
+                        Eksekutif
+                      </span>
+                      <select
+                        value={selectedEksTemplateId}
+                        onChange={(e) => setSelectedEksTemplateId(e.target.value)}
+                        className="flex-1 border border-blue-200 bg-white px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 outline-none focus:border-blue-600"
+                      >
+                        {EKSEKUTIF_TEMPLATES.map((tpl) => (
+                          <option key={tpl.id} value={tpl.id}>
+                            {tpl.label}
+                          </option>
+                        ))}
+                      </select>
                       <button
                         type="button"
-                        onClick={duplicateActiveCar}
-                        className="text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded-lg flex items-center gap-1"
-                        title="Duplikat gerbong ini beserta seluruh konfigurasi kursinya"
+                        onClick={() => applyCarTemplate(selectedEksTemplateId, true)}
+                        className="shrink-0 bg-blue-600 text-white text-xs font-bold px-3.5 py-1.5 rounded-lg hover:bg-blue-700 transition-colors inline-flex items-center justify-center gap-1"
                       >
-                        <Copy size={13} /> Duplikat
-                      </button>
-                      <button
-                        type="button"
-                        onClick={deleteActiveCar}
-                        className="text-xs font-bold bg-red-50 hover:bg-red-100 text-red-600 p-1.5 rounded-lg"
-                        title="Hapus gerbong ini"
-                        aria-label="Hapus gerbong ini"
-                      >
-                        <Trash2 size={14} />
+                        <Layers size={13} /> + Eksekutif
                       </button>
                     </div>
                   </div>
 
-                  {/* TEMPLATE SARANA CEPAT */}
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 mb-3 flex flex-col sm:flex-row sm:items-center gap-2">
-                    <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5 shrink-0">
-                      <Layers size={13} className="text-kai" /> Template:
-                    </span>
-                    <select
-                      value={selectedTemplateId}
-                      onChange={(e) => setSelectedTemplateId(e.target.value)}
-                      className="flex-1 border border-slate-300 bg-white px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 outline-none focus:border-kai"
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => addCar('Ekonomi')}
+                      className="bg-white border border-orange-300 text-kai text-xs font-bold px-3.5 py-2 rounded-xl hover:bg-orange-50 transition-colors inline-flex items-center gap-1.5"
                     >
-                      {CAR_TEMPLATES.map((tpl) => (
-                        <option key={tpl.id} value={tpl.id}>
-                          {tpl.label}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => applyCarTemplate(selectedTemplateId, false)}
-                        className="bg-slate-900 text-white px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-slate-800 transition-colors"
+                      <Plus size={14} /> Ekonomi Kosong
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => addCar('Eksekutif')}
+                      className="bg-white border border-blue-300 text-blue-700 text-xs font-bold px-3.5 py-2 rounded-xl hover:bg-blue-50 transition-colors inline-flex items-center gap-1.5"
+                    >
+                      <Plus size={14} /> Eksekutif Kosong
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* TAB GERBONG DIBAGI 2 KELAS (EKONOMI & EKSEKUTIF) */}
+                  <div className="mb-4 pb-3 border-b border-slate-100 space-y-2.5">
+                    {(() => {
+                      const ekoCars = cars.filter((c) => detectCarClass(c.name) !== 'Eksekutif');
+                      const eksCars = cars.filter((c) => detectCarClass(c.name) === 'Eksekutif');
+
+                      return (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                          {/* Kolom Kereta Ekonomi */}
+                          <div className="bg-orange-50/40 border border-orange-200/80 rounded-xl p-2">
+                            <div className="flex items-center justify-between gap-2 mb-1.5">
+                              <span className="text-[10px] font-extrabold text-kai uppercase tracking-wider">
+                                Ekonomi ({ekoCars.length})
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => addCar('Ekonomi')}
+                                className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-white text-kai border border-orange-200 hover:bg-orange-100 inline-flex items-center gap-0.5"
+                                title="Tambah kereta Ekonomi baru"
+                              >
+                                <Plus size={11} /> Ekonomi
+                              </button>
+                            </div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {ekoCars.length === 0 ? (
+                                <span className="text-[10px] text-slate-400 italic py-0.5">
+                                  Belum ada kereta Ekonomi
+                                </span>
+                              ) : (
+                                ekoCars.map((c) => (
+                                  <button
+                                    key={c.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setActiveCarId(c.id);
+                                      setSelectedSeatId(null);
+                                    }}
+                                    className={`px-3 py-1 text-xs font-bold rounded-full whitespace-nowrap transition-colors ${
+                                      activeCar.id === c.id
+                                        ? 'bg-kai text-white shadow-sm'
+                                        : 'bg-white text-slate-700 border border-orange-200 hover:border-kai'
+                                    }`}
+                                  >
+                                    {c.name}
+                                  </button>
+                                ))
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Kolom Kereta Eksekutif */}
+                          <div className="bg-blue-50/40 border border-blue-200/80 rounded-xl p-2">
+                            <div className="flex items-center justify-between gap-2 mb-1.5">
+                              <span className="text-[10px] font-extrabold text-blue-700 uppercase tracking-wider">
+                                Eksekutif ({eksCars.length})
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => addCar('Eksekutif')}
+                                className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-white text-blue-700 border border-blue-200 hover:bg-blue-100 inline-flex items-center gap-0.5"
+                                title="Tambah kereta Eksekutif baru"
+                              >
+                                <Plus size={11} /> Eksekutif
+                              </button>
+                            </div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {eksCars.length === 0 ? (
+                                <span className="text-[10px] text-slate-400 italic py-0.5">
+                                  Belum ada kereta Eksekutif
+                                </span>
+                              ) : (
+                                eksCars.map((c) => (
+                                  <button
+                                    key={c.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setActiveCarId(c.id);
+                                      setSelectedSeatId(null);
+                                    }}
+                                    className={`px-3 py-1 text-xs font-bold rounded-full whitespace-nowrap transition-colors ${
+                                      activeCar.id === c.id
+                                        ? 'bg-blue-600 text-white shadow-sm'
+                                        : 'bg-white text-slate-700 border border-blue-200 hover:border-blue-600'
+                                    }`}
+                                  >
+                                    {c.name}
+                                  </button>
+                                ))
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {/* Kontrol Kereta Aktif */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] font-bold text-slate-500">
+                            Kereta Aktif:
+                          </span>
+                          <input
+                            type="text"
+                            value={activeCar.name}
+                            onChange={(e) => renameActiveCar(e.target.value)}
+                            className="w-32 border border-slate-200 bg-slate-50 px-2.5 py-1 rounded text-xs font-bold text-slate-800 outline-none focus:border-kai"
+                            title="Ubah nama kereta"
+                          />
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] font-bold text-slate-500">
+                            No. Seri:
+                          </span>
+                          <input
+                            type="text"
+                            value={activeCar.nomorSeri || ''}
+                            onChange={(e) => setActiveCarNomorSeri(e.target.value)}
+                            placeholder="mis. K3 0 18 05"
+                            className="w-32 border border-slate-200 bg-slate-50 px-2.5 py-1 rounded text-xs font-mono font-bold text-slate-800 outline-none focus:border-kai"
+                            title="Nomor seri unit kereta ini (opsional)"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={duplicateActiveCar}
+                          className="text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded-lg flex items-center gap-1"
+                          title="Duplikat kereta ini beserta seluruh konfigurasi kursinya"
+                        >
+                          <Copy size={13} /> Duplikat
+                        </button>
+                        <button
+                          type="button"
+                          onClick={deleteActiveCar}
+                          className="text-xs font-bold bg-red-50 hover:bg-red-100 text-red-600 p-1.5 rounded-lg"
+                          title="Hapus kereta ini"
+                          aria-label="Hapus kereta ini"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* TEMPLATE SARANA CEPAT (DIPISAH EKONOMI & EKSEKUTIF) */}
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 mb-3 space-y-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                      <span className="text-[11px] font-extrabold text-kai w-20 shrink-0 flex items-center gap-1">
+                        <Layers size={12} /> Ekonomi:
+                      </span>
+                      <select
+                        value={selectedEkoTemplateId}
+                        onChange={(e) => setSelectedEkoTemplateId(e.target.value)}
+                        className="flex-1 border border-slate-300 bg-white px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 outline-none focus:border-kai"
                       >
-                        Terapkan
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => applyCarTemplate(selectedTemplateId, true)}
-                        className="bg-orange-50 text-kai border border-orange-200 px-2.5 py-1.5 rounded-lg text-xs font-bold hover:bg-orange-100 transition-colors inline-flex items-center gap-1"
-                        title="Buat gerbong baru dari template ini"
+                        {EKONOMI_TEMPLATES.map((tpl) => (
+                          <option key={tpl.id} value={tpl.id}>
+                            {tpl.label}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => applyCarTemplate(selectedEkoTemplateId, false)}
+                          className="bg-slate-900 text-white px-2.5 py-1.5 rounded-lg text-xs font-bold hover:bg-slate-800 transition-colors"
+                        >
+                          Terapkan
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => applyCarTemplate(selectedEkoTemplateId, true)}
+                          className="bg-orange-50 text-kai border border-orange-200 px-2.5 py-1.5 rounded-lg text-xs font-bold hover:bg-orange-100 transition-colors inline-flex items-center gap-1"
+                          title="Buat kereta Ekonomi baru dari template ini"
+                        >
+                          <Plus size={12} /> Baru
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-slate-200/70">
+                      <span className="text-[11px] font-extrabold text-blue-700 w-20 shrink-0 flex items-center gap-1">
+                        <Layers size={12} /> Eksekutif:
+                      </span>
+                      <select
+                        value={selectedEksTemplateId}
+                        onChange={(e) => setSelectedEksTemplateId(e.target.value)}
+                        className="flex-1 border border-slate-300 bg-white px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 outline-none focus:border-blue-600"
                       >
-                        <Plus size={13} /> Gerbong Baru
-                      </button>
+                        {EKSEKUTIF_TEMPLATES.map((tpl) => (
+                          <option key={tpl.id} value={tpl.id}>
+                            {tpl.label}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => applyCarTemplate(selectedEksTemplateId, false)}
+                          className="bg-slate-900 text-white px-2.5 py-1.5 rounded-lg text-xs font-bold hover:bg-slate-800 transition-colors"
+                        >
+                          Terapkan
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => applyCarTemplate(selectedEksTemplateId, true)}
+                          className="bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-1.5 rounded-lg text-xs font-bold hover:bg-blue-100 transition-colors inline-flex items-center gap-1"
+                          title="Buat kereta Eksekutif baru dari template ini"
+                        >
+                          <Plus size={12} /> Baru
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -1418,7 +1851,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                         {(
                           [
                             { label: 'Jendela Full', action: { kind: 'window', value: 'Full' } },
-                            { label: 'Partial', action: { kind: 'window', value: 'Partial' } },
+                            { label: 'Jendela Setengah', action: { kind: 'window', value: 'Partial' } },
                             { label: 'Blank', action: { kind: 'window', value: 'Blank' } },
                             { label: '↑ Depan', action: { kind: 'facing', value: 'Depan' } },
                             { label: '↓ Belakang', action: { kind: 'facing', value: 'Belakang' } },
@@ -1628,7 +2061,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                           {w === 'Full'
                             ? 'Jendela Full'
                             : w === 'Partial'
-                            ? 'Jendela Partial'
+                            ? 'Jendela Setengah'
                             : 'Tanpa Jendela (Blank)'}
                         </label>
                       ))}
@@ -1684,22 +2117,47 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
               {activeCar && (
                 <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
                   <h3 className="font-bold text-slate-800 mb-3 border-b pb-2 text-xs uppercase tracking-wider">
-                    Aksi Massal Gerbong
+                    Aksi Massal Kereta
                   </h3>
 
                   <div className="mb-3">
-                    <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    <label className="block text-[11px] font-bold text-slate-500 mb-1.5">
                       Terapkan ke Baris Nomor:
                     </label>
                     <div className="flex items-center gap-2 mb-2">
-                      <input
-                        type="number"
-                        min={1}
-                        max={activeCar.rows}
-                        value={batchTargetRow}
-                        onChange={(e) => setBatchTargetRow(parseInt(e.target.value, 10) || 1)}
-                        className="w-16 border border-slate-200 bg-slate-50 p-1.5 rounded text-xs font-mono font-bold text-center"
-                      />
+                      <div className="flex items-center border border-slate-200 bg-slate-50 rounded-lg overflow-hidden shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setBatchTargetRow((r) => Math.max(1, r - 1))}
+                          disabled={batchTargetRow <= 1}
+                          className="px-2 py-1.5 text-slate-600 hover:bg-slate-200 disabled:opacity-35 transition-colors"
+                          aria-label="Kurangi nomor baris"
+                        >
+                          <Minus size={13} />
+                        </button>
+                        <input
+                          type="number"
+                          min={1}
+                          max={activeCar.rows}
+                          value={batchTargetRow}
+                          onChange={(e) => {
+                            const val = parseInt(e.target.value, 10) || 1;
+                            setBatchTargetRow(Math.min(activeCar.rows, Math.max(1, val)));
+                          }}
+                          className="w-10 bg-transparent py-1 text-xs font-mono font-bold text-center text-slate-900 outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBatchTargetRow((r) => Math.min(activeCar.rows, r + 1))
+                          }
+                          disabled={batchTargetRow >= activeCar.rows}
+                          className="px-2 py-1.5 text-slate-600 hover:bg-slate-200 disabled:opacity-35 transition-colors"
+                          aria-label="Tambah nomor baris"
+                        >
+                          <Plus size={13} />
+                        </button>
+                      </div>
                       <div className="flex flex-wrap gap-1 flex-1">
                         <button
                           type="button"

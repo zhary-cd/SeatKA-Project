@@ -11,6 +11,7 @@ export interface SeatItem {
 export interface CarLayout {
   id: string;
   name: string;
+  nomorSeri?: string;
   rows: number;
   cols: string[];
   splitAt?: number;

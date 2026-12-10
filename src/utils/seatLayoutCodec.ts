@@ -3,6 +3,7 @@ import type { CarLayout, FacingStatus, SeatItem, TrainLayout, WindowStatus } fro
 export interface CompactCarLayout {
   id: string;
   name: string;
+  nomorSeri?: string;
   cols: string;
   splitAt?: number;
   reverse?: boolean;
@@ -62,7 +63,7 @@ export function normalizeFacing(value: unknown): FacingStatus {
 
 export function normalizeWindow(value: unknown): WindowStatus {
   const raw = String(value ?? '').trim().toLowerCase();
-  if (raw === 'partial' || raw === 'sebagian') return 'Partial';
+  if (raw === 'partial' || raw === 'sebagian' || raw.includes('setengah')) return 'Partial';
   if (raw === 'blank' || raw === 'tanpa jendela' || raw === 'tembok') return 'Blank';
   return 'Full';
 }
@@ -106,9 +107,12 @@ export function encodeTrainLayout(layout: TrainLayout): CompactTrainLayout {
       car.splitAt < colsArr.length &&
       car.splitAt !== defaultSplit;
 
+    const cleanSeri = car.nomorSeri?.trim() || '';
+
     return {
       id: car.id,
       name: car.name,
+      ...(cleanSeri ? { nomorSeri: cleanSeri } : {}),
       cols: colsStr,
       ...(hasCustomSplit ? { splitAt: car.splitAt } : {}),
       ...(isReverse ? { reverse: true } : {}),
@@ -162,9 +166,12 @@ export function decodeTrainLayout(raw: unknown): TrainLayout | null {
           ? car.splitAt
           : undefined;
 
+      const cleanSeri = typeof car.nomorSeri === 'string' ? car.nomorSeri.trim() : '';
+
       return {
         id: car.id,
         name: car.name,
+        ...(cleanSeri ? { nomorSeri: cleanSeri } : {}),
         rows: rowCount,
         cols: colsArr,
         ...(validSplitAt !== undefined ? { splitAt: validSplitAt } : {}),
@@ -206,9 +213,12 @@ export function decodeTrainLayout(raw: unknown): TrainLayout | null {
         car.splitAt < legacyCols.length
           ? car.splitAt
           : undefined;
+      const cleanSeri = typeof car.nomorSeri === 'string' ? car.nomorSeri.trim() : '';
+
       return {
         id: car.id,
         name: car.name,
+        ...(cleanSeri ? { nomorSeri: cleanSeri } : {}),
         rows: Number(car.rows) || 0,
         cols: legacyCols,
         ...(validSplitAt !== undefined ? { splitAt: validSplitAt } : {}),

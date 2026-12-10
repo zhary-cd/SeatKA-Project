@@ -47,7 +47,7 @@ export const kategoriKursi: KategoriRangkaian[] = [
     deskripsiRailfans: [
       'Ekonomi Premium (kode sarana K3 keluaran 2017 Mild Steel maupun 2018–2019 Stainless Steel buatan PT INKA) mengusung konfigurasi 2-2 berkapasitas 80 tempat duduk per kereta.',
       'Kursi Ekonomi Premium dipasang permanen dengan pola hadap terbagi dua arah—bertemu saling berhadapan di area baris tengah (sekitar nomor 10–11).',
-      'Jendelanya mengusung kaca panjang lega, namun jarak antar baris tidak selalu segaris dengan pilar bodi sehingga ada kursi dengan jendela penuh, sebagian (partial), maupun tertutup pilar (blank).',
+      'Jendelanya mengusung kaca panjang lega, namun jarak antar baris tidak selalu segaris dengan pilar bodi sehingga ada kursi dengan jendela penuh, setengah, maupun tertutup pilar (blank).',
     ],
     tipsKursi:
       'Cek nomor kursi di denah SeatKA sebelum memesan agar terhindar dari baris pilar dan mendapat arah hadap searah laju kereta.',
@@ -116,7 +116,7 @@ export const kategoriKursi: KategoriRangkaian[] = [
     alwaysForward: true,
     arahKursi: 'Kursi pasti searah laju kereta',
     karakteristikJendela:
-      'Jendela lebar per dua baris dengan tirai; beberapa baris ujung atau area sambungan bodi mendapat jendela partial/blank.',
+      'Jendela lebar per dua baris dengan tirai; beberapa baris ujung atau area sambungan bodi mendapat jendela setengah/blank.',
     deskripsiRailfans: [
       'Kategori ini mencakup seluruh rangkaian kelas Eksekutif berinterior kursi reclining warna biru muda dengan legrest (baik sarana Mild Steel maupun Stainless Steel generasi sebelumnya) berkapasitas 50 kursi.',
       'Dalam operasionalnya, kursi di kelas ini pasti searah laju kereta sehingga kenyamanan arah duduk selalu terjaga.',

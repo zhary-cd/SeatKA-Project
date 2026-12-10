@@ -14,7 +14,9 @@ interface HeroHeading {
   bottom: string;
 }
 
-let lastHeadingIndex = -1;
+const HERO_HEADING_STORAGE_KEY = 'seatka_hero_heading_v1';
+const HERO_HEADING_TTL_MS = 2 * 60 * 1000; // Bertahan 2 menit
+let cachedHeadingState: { index: number; expiresAt: number } | null = null;
 
 function getTimeGreeting(): string {
   const hour = new Date().getHours();
@@ -22,6 +24,34 @@ function getTimeGreeting(): string {
   if (hour >= 11 && hour < 15) return 'Selamat Siang!';
   if (hour >= 15 && hour < 18) return 'Selamat Sore!';
   return 'Selamat Malam!';
+}
+
+function readStoredHeadingState(): { index: number; expiresAt: number } | null {
+  try {
+    const raw = localStorage.getItem(HERO_HEADING_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { index?: unknown; expiresAt?: unknown };
+      if (
+        typeof parsed.index === 'number' &&
+        Number.isInteger(parsed.index) &&
+        typeof parsed.expiresAt === 'number'
+      ) {
+        return { index: parsed.index, expiresAt: parsed.expiresAt };
+      }
+    }
+  } catch {
+    // Abaikan jika storage diblokir
+  }
+  return cachedHeadingState;
+}
+
+function saveHeadingState(state: { index: number; expiresAt: number }): void {
+  cachedHeadingState = state;
+  try {
+    localStorage.setItem(HERO_HEADING_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Abaikan jika storage diblokir
+  }
 }
 
 function pickRandomHeading(): HeroHeading {
@@ -38,11 +68,25 @@ function pickRandomHeading(): HeroHeading {
     { top: 'Bukan Sekadar Duduk,', bottom: 'Nikmati Pemandangannya.' },
   ];
 
+  const now = Date.now();
+  const stored = readStoredHeadingState();
+  if (
+    stored &&
+    stored.index >= 0 &&
+    stored.index < headings.length &&
+    now < stored.expiresAt
+  ) {
+    cachedHeadingState = stored;
+    return headings[stored.index];
+  }
+
+  const prevIndex = stored?.index ?? -1;
   let nextIndex = Math.floor(Math.random() * headings.length);
-  if (headings.length > 1 && nextIndex === lastHeadingIndex) {
+  if (headings.length > 1 && nextIndex === prevIndex) {
     nextIndex = (nextIndex + 1) % headings.length;
   }
-  lastHeadingIndex = nextIndex;
+
+  saveHeadingState({ index: nextIndex, expiresAt: now + HERO_HEADING_TTL_MS });
   return headings[nextIndex];
 }
 

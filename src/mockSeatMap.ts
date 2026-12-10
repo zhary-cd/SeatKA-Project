@@ -11,7 +11,7 @@ export const mockKA128: TrainLayout = {
     { type: 'Pembangkit', name: 'Pembangkit' },
     { type: 'Kursi', name: 'Premium 1', carId: 'P1' },
     { type: 'Kursi', name: 'Premium 2', carId: 'P2' },
-    { type: 'Makan', name: 'Makan' },
+    { type: 'Makan', name: 'Restorasi' },
   ],
   cars: [
     {

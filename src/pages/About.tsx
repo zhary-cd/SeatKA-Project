@@ -58,7 +58,7 @@ export default function About() {
             </div>
             <h3 className="font-bold text-slate-900 text-sm mb-1">2. Cek Denah Kursi</h3>
             <p className="text-xs text-slate-500">
-              Periksa status jendela (Full, Partial, Blank), sisi kolom, dan arah hadap kursi.
+              Periksa status jendela (Full, Setengah, Blank), sisi kolom, dan arah hadap kursi.
             </p>
           </div>
           <div className="bg-white border border-slate-200 rounded-xl p-5 text-center shadow-sm">
@@ -153,7 +153,7 @@ export default function About() {
               @zhary.sc
             </p>
             <p className="text-slate-400 text-xs max-w-md mx-auto mb-6 leading-relaxed">
-              Dibangun dengan React, Tailwind CSS, dan database terbuka berbasis Google Sheets. Terima kasih untuk seluruh relawan sensus dan kontributor foto yang ikut melengkapi SeatKA.
+              Dibangun dengan React, Tailwind CSS, dan database terbuka berbasis Google Sheets. Terima kasih untuk seluruh kontributor sensus dan dokumentasi foto yang ikut melengkapi SeatKA.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3">
               <a

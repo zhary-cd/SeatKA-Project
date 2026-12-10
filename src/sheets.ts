@@ -39,6 +39,8 @@ export interface SensusData {
   Nomor_Perjalanan: string;
   Tanggal_Perjalanan?: string;
   Jenis_Rangkaian?: string;
+  Nomor_Seri?: string;
+  Konfigurasi_Rangkaian?: string;
   Nomor_Kursi: string;
   Huruf_Kursi: string;
   Gerbong: string;
@@ -245,10 +247,39 @@ export const buildStationMap = (stations: StasiunData[]): Record<string, string>
   return map;
 };
 
+export const buildReverseStationMap = (stations: StasiunData[]): Record<string, string> => {
+  const map: Record<string, string> = {};
+  stations.forEach((st) => {
+    const kode = st.Kode_Stasiun?.trim().toUpperCase();
+    const nama = st.Nama_Stasiun?.trim();
+    if (kode && nama) {
+      map[nama.toUpperCase()] = kode;
+      const withoutPrefix = nama.replace(/^stasiun\s+/i, '').trim().toUpperCase();
+      if (withoutPrefix) {
+        map[withoutPrefix] = kode;
+      }
+    }
+  });
+  return map;
+};
+
 export const resolveStationName = (codeOrName: string, stationMap: Record<string, string>): string => {
   const trimmed = codeOrName?.trim() || '';
   if (!trimmed) return '';
   return stationMap[trimmed.toUpperCase()] || trimmed;
+};
+
+export const resolveStationCode = (
+  codeOrName: string,
+  stationMap: Record<string, string>,
+  reverseStationMap: Record<string, string>
+): string => {
+  const trimmed = codeOrName?.trim() || '';
+  if (!trimmed) return '';
+  const upper = trimmed.toUpperCase();
+  if (stationMap[upper]) return upper;
+  const withoutPrefix = upper.replace(/^STASIUN\s+/, '').trim();
+  return reverseStationMap[upper] || reverseStationMap[withoutPrefix] || trimmed;
 };
 
 const EMPTY_CLASS_TOKENS = new Set([
@@ -301,6 +332,13 @@ export const normalizeSensusStatus = (
   return 'Pending';
 };
 
+export const formatCarLabel = (raw?: string): string => {
+  const val = String(raw || '').trim();
+  if (!val) return '-';
+  if (/^\d+$/.test(val)) return `Kereta ${val}`;
+  return val;
+};
+
 export const resolveRelasi = (relasi: string, stationMap: Record<string, string>): string => {
   if (!relasi) return '';
   const parts = relasi.split(/\s*[-–→]\s*/);
@@ -308,6 +346,21 @@ export const resolveRelasi = (relasi: string, stationMap: Record<string, string>
     return parts.map((p) => resolveStationName(p, stationMap)).join(' - ');
   }
   return resolveStationName(relasi, stationMap);
+};
+
+export const resolveRelasiCodes = (
+  relasi: string,
+  stationMap: Record<string, string>,
+  reverseStationMap: Record<string, string>
+): string => {
+  if (!relasi) return '';
+  const parts = relasi.split(/\s*[-–→]\s*/);
+  if (parts.length >= 2) {
+    return parts
+      .map((p) => resolveStationCode(p, stationMap, reverseStationMap))
+      .join(' - ');
+  }
+  return resolveStationCode(relasi, stationMap, reverseStationMap);
 };
 
 export const fetchKeretaData = async (forceRefresh = false): Promise<KeretaData[]> => {
@@ -373,11 +426,26 @@ export const fetchSensusData = async (forceRefresh = false): Promise<SensusData[
         (await fetchGasSheetIfConfigured<Record<string, unknown>>('sensus', forceRefresh)) ??
         (await fetchCsvWithTimeout<Record<string, unknown>>(URL_SENSUS, 9000, forceRefresh));
 
-      const pick = (row: Record<string, unknown>, keys: string[]): string => {
+      const pick = (
+        row: Record<string, unknown>,
+        keys: string[],
+        fuzzyMatcher?: (normalizedHeader: string) => boolean
+      ): string => {
         for (const key of keys) {
           const val = row[key];
           if (val !== undefined && val !== null && String(val).trim() !== '') {
             return String(val).trim();
+          }
+        }
+        if (fuzzyMatcher) {
+          for (const [header, val] of Object.entries(row)) {
+            if (val === undefined || val === null) continue;
+            const trimmed = String(val).trim();
+            if (!trimmed) continue;
+            const normHeader = header.toLowerCase().replace(/[_-]+/g, ' ').trim();
+            if (fuzzyMatcher(normHeader)) {
+              return trimmed;
+            }
           }
         }
         return '';
@@ -411,13 +479,61 @@ export const fetchSensusData = async (forceRefresh = false): Promise<SensusData[
             'Jenis_Rangkaian',
             'Kelas',
           ]);
+          const nomorSeri = pick(
+            row,
+            [
+              'Nomor Seri Rangkaian',
+              'Nomor_Seri_Rangkaian',
+              'Nomor Seri Kereta',
+              'Nomor Seri Gerbong',
+              'Nomor Seri',
+              'Nomor_Seri',
+              'Kode Sarana',
+              'Kode_Sarana',
+              'Seri Rangkaian',
+            ],
+            (h) => h.includes('nomor seri') || h.includes('kode sarana') || h.includes('seri rangkaian')
+          );
+          const konfigurasiRangkaian = pick(
+            row,
+            [
+              'Konfigurasi Rangkaian / Trainset',
+              'Konfigurasi Rangkaian',
+              'Konfigurasi Rangkaian (Trainset)',
+              'Konfigurasi_Rangkaian',
+              'Susunan Rangkaian',
+              'Trainset',
+              'Trainset Rangkaian',
+            ],
+            (h) =>
+              h.includes('trainset') ||
+              h.includes('konfigurasi rangkaian') ||
+              h.includes('susunan rangkaian')
+          );
           const usernamePelapor = pick(row, [
             'Username Pelapor',
             'Username_Instagram',
             'Username',
           ]);
           const arahHadap = pick(row, ['Arah Hadap Kursi', 'Arah_Hadap']);
-          const gerbong = pick(row, ['Gerbong']);
+          const gerbong = pick(
+            row,
+            [
+              'Kereta',
+              'Kereta / Kelas',
+              'Posisi Kereta',
+              'Gerbong',
+              'Nomor Kereta / Gerbong',
+            ],
+            (h) =>
+              h.includes('gerbong') ||
+              (h.includes('kereta') &&
+                !h.includes('nama') &&
+                !h.includes('arah') &&
+                !h.includes('seri') &&
+                !h.includes('tanggal') &&
+                !h.includes('nomor perjalanan'))
+          );
           const nomorKursi = pick(row, ['Nomor Kursi', 'Nomor_Kursi']);
           const hurufKursi = pick(row, ['Huruf Kursi', 'Huruf_Kursi']);
           const keadaanJendela = pick(row, ['Keadaan Jendela', 'Keadaan_Jendela']);
@@ -439,6 +555,8 @@ export const fetchSensusData = async (forceRefresh = false): Promise<SensusData[
             Nomor_Perjalanan: nomorPerjalanan,
             Tanggal_Perjalanan: tanggalPerjalanan,
             Jenis_Rangkaian: jenisRangkaian,
+            Nomor_Seri: nomorSeri,
+            Konfigurasi_Rangkaian: konfigurasiRangkaian,
             Nomor_Kursi: nomorKursi,
             Huruf_Kursi: hurufKursi,
             Gerbong: gerbong,
@@ -522,10 +640,11 @@ const fetchStaticDenahByNomor = async (nomorKa: string): Promise<TrainLayout | n
 
 export const fetchDenahByNomor = async (
   nomorKa: string,
-  options?: { forceRefresh?: boolean }
+  options?: { forceRefresh?: boolean; preserveStationCodes?: boolean }
 ): Promise<TrainLayout | null> => {
   const cleanNomor = String(nomorKa).trim();
   const force = Boolean(options?.forceRefresh);
+  const preserveCodes = Boolean(options?.preserveStationCodes);
 
   const [stationsList, keretaList, denahRows] = await Promise.all([
     fetchStasiunData(force).catch(() => [] as StasiunData[]),
@@ -547,22 +666,41 @@ export const fetchDenahByNomor = async (
   if (!denahRaw) return null;
 
   const stationMap = buildStationMap(stationsList);
-  const resolvedStations = (denahRaw.stations || []).map((st) =>
-    resolveStationName(st, stationMap)
-  );
+  const reverseStationMap = buildReverseStationMap(stationsList);
+  const matchingKA = keretaList.find((k) => String(k.Nomor_KA).trim() === cleanNomor);
+
+  const masterStations = matchingKA?.Rute_Stasiun
+    ? matchingKA.Rute_Stasiun.split(',').map((s) => s.trim()).filter(Boolean)
+    : [];
+  const rawStations = masterStations.length > 0 ? masterStations : denahRaw.stations || [];
+
+  const masterRelasi =
+    matchingKA?.Kode_Keberangkatan && matchingKA?.Kode_Tujuan
+      ? `${matchingKA.Kode_Keberangkatan} - ${matchingKA.Kode_Tujuan}`
+      : '';
+  const rawRelasi = masterRelasi || denahRaw.relasi || '';
+
+  const finalStations = preserveCodes
+    ? rawStations.map((st) => resolveStationCode(st, stationMap, reverseStationMap))
+    : rawStations.map((st) => resolveStationName(st, stationMap));
+
   const fallbackRelasi =
-    resolvedStations.length >= 2
-      ? `${resolvedStations[0]} - ${resolvedStations[resolvedStations.length - 1]}`
+    finalStations.length >= 2
+      ? `${finalStations[0]} - ${finalStations[finalStations.length - 1]}`
       : '';
 
-  const matchingKA = keretaList.find((k) => k.Nomor_KA === cleanNomor);
+  const finalRelasi = preserveCodes
+    ? resolveRelasiCodes(rawRelasi, stationMap, reverseStationMap) || fallbackRelasi
+    : resolveRelasi(rawRelasi, stationMap) || fallbackRelasi;
+
   const masterTipe = matchingKA?.Tipe_Rangkaian || matchingKA?.Tipe_Kursi || '';
   const denahTipe = parseTipeRangkaianList(denahRaw.tipeRangkaian).join(', ');
 
   return {
     ...denahRaw,
-    relasi: resolveRelasi(denahRaw.relasi, stationMap) || fallbackRelasi,
-    stations: resolvedStations,
+    namaKa: matchingKA?.Nama_KA || denahRaw.namaKa,
+    relasi: finalRelasi,
+    stations: finalStations,
     tipeRangkaian: masterTipe || denahTipe,
   };
 };

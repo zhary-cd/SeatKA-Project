@@ -78,7 +78,7 @@ define(['./workbox-5d155c7a'], (function (workbox) { 'use strict';
    */
   workbox.precacheAndRoute([{
     "url": "index.html",
-    "revision": "0.guuum1l2gqk"
+    "revision": "0.dagn2spbdk4"
   }], {});
   workbox.cleanupOutdatedCaches();
   workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html"), {
@@ -102,9 +102,11 @@ define(['./workbox-5d155c7a'], (function (workbox) { 'use strict';
       statuses: [0, 200]
     })]
   }), 'GET');
-  workbox.registerRoute(/^https:\/\/docs\.google\.com\/spreadsheets\/.*/i, new workbox.NetworkFirst({
+  workbox.registerRoute(({
+    url
+  }) => url.origin === "https://docs.google.com" && url.pathname.startsWith("/spreadsheets/") && !url.searchParams.has("_t"), new workbox.NetworkFirst({
     "cacheName": "seatka-sheets-cache",
-    "networkTimeoutSeconds": 3,
+    "networkTimeoutSeconds": 8,
     plugins: [new workbox.ExpirationPlugin({
       maxEntries: 30,
       maxAgeSeconds: 604800

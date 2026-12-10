@@ -15,6 +15,7 @@ import {
   fetchStasiunData,
   parseNomorKaList,
   parseTipeRangkaianList,
+  formatCarLabel,
   SEATKA_REFRESH_EVENT,
 } from '../sheets';
 import type { SensusData, UpdateLogData, KeretaData } from '../sheets';
@@ -35,13 +36,6 @@ const URL_WHATSAPP_CHANNEL = (
 interface PhotoEvidenceItem {
   originalUrl: string;
   previewUrl: string;
-}
-
-interface ActivePhotoModal {
-  title: string;
-  subtitle: string;
-  photos: PhotoEvidenceItem[];
-  index: number;
 }
 
 function extractDriveFileId(url: string): string | null {
@@ -82,7 +76,8 @@ export default function Sensus() {
   const [stationCount, setStationCount] = useState(0);
 
   const [showScrollButton, setShowScrollButton] = useState(false);
-  const [photoModal, setPhotoModal] = useState<ActivePhotoModal | null>(null);
+  const [selectedReport, setSelectedReport] = useState<SensusData | null>(null);
+  const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(0);
   const [photoLoading, setPhotoLoading] = useState(false);
   const [photoError, setPhotoError] = useState(false);
 
@@ -172,7 +167,7 @@ export default function Sensus() {
     (acc, item) => {
       const w = (item.Keadaan_Jendela || '').toLowerCase();
       if (w.includes('penuh') || w.includes('full')) acc.full += 1;
-      else if (w.includes('sebagian') || w.includes('partial')) acc.partial += 1;
+      else if (w.includes('setengah') || w.includes('sebagian') || w.includes('partial')) acc.partial += 1;
       else if (w) acc.blank += 1;
       return acc;
     },
@@ -214,27 +209,25 @@ export default function Sensus() {
   };
 
   useEffect(() => {
-    if (!photoModal) return;
+    if (!selectedReport) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPhotoModal(null);
+      if (e.key === 'Escape') setSelectedReport(null);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [photoModal]);
+  }, [selectedReport]);
 
-  const openPhotoEvidence = (item: SensusData) => {
+  const openReportDetail = (item: SensusData) => {
     const photos = parsePhotoEvidenceList(item.Dokumentasi || '');
-    if (photos.length === 0) return;
-    const cleanHandle = (item.Username_Instagram || 'anonim').replace(/^@+/, '');
+    setSelectedReport(item);
+    setSelectedPhotoIndex(0);
     setPhotoError(false);
-    setPhotoLoading(true);
-    setPhotoModal({
-      title: `${item.Nama_Kereta || 'Kereta'} • Kursi ${item.Nomor_Kursi}${item.Huruf_Kursi}`,
-      subtitle: `Laporan oleh @${cleanHandle} • Gerbong ${item.Gerbong || '-'}`,
-      photos,
-      index: 0,
-    });
+    setPhotoLoading(photos.length > 0);
   };
+
+  const detailPhotos = selectedReport
+    ? parsePhotoEvidenceList(selectedReport.Dokumentasi || '')
+    : [];
 
   return (
     <div className="w-full bg-slate-50 min-h-screen">
@@ -244,7 +237,7 @@ export default function Sensus() {
         <div className="absolute inset-0 opacity-[0.03]" style={{ backgroundImage: 'linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)', backgroundSize: '40px 40px' }}></div>
         <div className="relative z-10 max-w-5xl mx-auto text-center">
           <h1 className="text-3xl md:text-5xl font-bold text-white mb-2 tracking-tight">Pusat Sensus</h1>
-          <p className="text-slate-400 text-sm md:text-base">Pantau keakuratan data kursi dari relawan di lapangan.</p>
+          <p className="text-slate-400 text-sm md:text-base">Pantau keakuratan data kursi dari kontributor di lapangan.</p>
         </div>
       </div>
 
@@ -271,7 +264,7 @@ export default function Sensus() {
 
         {/* ================= TAB 1: FORUM LAPORAN ================= */}
         {activeTab === 'forum' && (
-          <div className="max-w-3xl mx-auto space-y-4">
+          <div className="max-w-3xl mx-auto space-y-2.5">
             {loading ? (
               <div className="flex flex-col items-center justify-center py-20 bg-white border border-slate-200 rounded-2xl">
                 <Loader2 className="animate-spin text-kai mb-3" size={32} />
@@ -286,117 +279,69 @@ export default function Sensus() {
               visibleForumData.map((item, index) => {
                 const ui = getStatusUI(item.Status_Review);
                 const cleanUsername = (item.Username_Instagram || '').replace(/^@+/, '');
-                const initial = cleanUsername ? cleanUsername.charAt(0).toUpperCase() : '?';
-                
+                const travelDate = item.Tanggal_Perjalanan?.trim();
+
                 return (
-                  <div key={index} className="bg-white border border-slate-200 rounded-2xl p-5 hover:shadow-md transition-shadow relative overflow-hidden">
+                  <button
+                    key={index}
+                    type="button"
+                    onClick={() => openReportDetail(item)}
+                    className="w-full text-left bg-white border border-slate-200 hover:border-slate-300 rounded-2xl px-4 py-3.5 hover:shadow-md transition-all relative overflow-hidden group cursor-pointer"
+                  >
                     <div className={`absolute left-0 top-0 bottom-0 w-1.5 ${ui.color}`}></div>
-                    
-                    <div className="flex justify-between items-start mb-4 pl-2">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center font-bold text-slate-600">
-                          {initial}
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-                            <AtSign size={14} className="text-pink-500" /> 
-                            {cleanUsername || 'anonim'}
-                          </div>
-                          <p className="text-xs text-slate-500 mt-0.5">{item.Timestamp}</p>
-                        </div>
-                      </div>
-                      <span className={`text-[11px] font-bold px-3 py-1 rounded-full flex items-center gap-1.5 ${ui.badge}`}>
-                        {ui.icon} {ui.text}
-                      </span>
-                    </div>
-                    
-                    <div className="pl-2 mb-4">
-                      <div className="flex items-start gap-2 mb-3">
-                        <Train size={18} className="text-kai shrink-0 mt-1" />
-                        <div className="min-w-0">
-                          <h3 className="font-bold text-slate-900 text-lg leading-snug">
-                            {item.Nama_Kereta}{' '}
-                            {item.Nomor_Perjalanan && (
-                              <span className="text-sm font-normal text-slate-500">
-                                (KA {item.Nomor_Perjalanan})
+
+                    <div className="pl-2 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0 flex items-center gap-1.5 text-xs">
+                          <span className="inline-flex items-center gap-1 font-bold text-slate-800 truncate">
+                            <AtSign size={12} className="text-pink-500 shrink-0" />
+                            <span className="truncate">{cleanUsername || 'anonim'}</span>
+                          </span>
+                          {item.Timestamp && (
+                            <>
+                              <span className="text-slate-300 shrink-0" aria-hidden="true">·</span>
+                              <span className="text-[11px] text-slate-400 truncate">
+                                {item.Timestamp}
                               </span>
-                            )}
-                          </h3>
-                          {(item.Jenis_Rangkaian || item.Tanggal_Perjalanan) && (
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 mt-0.5">
-                              {item.Jenis_Rangkaian && (
-                                <span
-                                  className={`font-semibold ${
-                                    isEksekutifClass(item.Jenis_Rangkaian)
-                                      ? 'text-blue-600'
-                                      : 'text-kai'
-                                  }`}
-                                >
-                                  {formatKelasRingkas(item.Jenis_Rangkaian)}
-                                </span>
-                              )}
-                              {item.Jenis_Rangkaian && item.Tanggal_Perjalanan && (
-                                <span aria-hidden="true">·</span>
-                              )}
-                              {item.Tanggal_Perjalanan && (
-                                <span>Naik {item.Tanggal_Perjalanan}</span>
-                              )}
-                            </div>
+                            </>
                           )}
                         </div>
+
+                        <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full inline-flex items-center gap-1 shrink-0 ${ui.badge}`}>
+                          {ui.icon} {ui.text}
+                        </span>
                       </div>
-                      
-                      <div className="flex flex-wrap gap-2">
-                        <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
-                          <span className="text-xs text-slate-500">Kursi</span>
-                          <span className="font-mono font-bold text-slate-900 bg-white px-2 py-0.5 rounded border border-slate-200">{item.Nomor_Kursi}{item.Huruf_Kursi}</span>
+
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0 flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center text-kai shrink-0">
+                            <Train size={17} />
+                          </div>
+                          <div className="min-w-0">
+                            <h3 className="font-bold text-slate-900 text-sm sm:text-base leading-snug truncate">
+                              {item.Nama_Kereta || 'Kereta'}{' '}
+                              {item.Nomor_Perjalanan && (
+                                <span className="text-xs sm:text-sm font-normal text-slate-500">
+                                  (KA {item.Nomor_Perjalanan})
+                                </span>
+                              )}
+                            </h3>
+                            {travelDate && (
+                              <div className="flex items-center gap-1.5 text-xs text-slate-500 mt-0.5">
+                                <CalendarDays size={12} className="shrink-0 text-slate-400" />
+                                <span className="truncate">Naik {travelDate}</span>
+                              </div>
+                            )}
+                          </div>
                         </div>
-                        <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
-                          <span className="text-xs text-slate-500">Gerbong</span>
-                          <span className="font-bold text-slate-900">{item.Gerbong || '-'}</span>
-                        </div>
-                        <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
-                          <span className="text-xs text-slate-500">Jendela</span>
-                          <span className="text-sm font-bold text-slate-800">{item.Keadaan_Jendela || '-'}</span>
-                        </div>
-                        <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
-                          <span className="text-xs text-slate-500">Hadap</span>
-                          <span className="text-sm font-bold text-slate-800">{item.Arah_Hadap || '-'}</span>
-                        </div>
-                        <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
-                          <span className="text-xs text-slate-500">Sisi</span>
-                          <span className="text-sm font-bold text-slate-800">{item.Sisi_AD || '-'}</span>
-                        </div>
+
+                        <ChevronRight
+                          size={16}
+                          className="text-slate-300 group-hover:text-slate-600 transition-colors shrink-0"
+                        />
                       </div>
                     </div>
-
-                    <div className="pl-2">
-                      {item.Catatan && (
-                        <div className="bg-slate-50 p-3 rounded-xl rounded-tl-none border border-slate-100 relative mb-3">
-                          <p className="text-sm text-slate-600 italic">&quot;{item.Catatan}&quot;</p>
-                        </div>
-                      )}
-
-                      {item.Note_Moderasi && (
-                        <p className="text-xs text-slate-500 mb-3">
-                          <span className="font-semibold text-slate-700">Catatan Moderator:</span>{' '}
-                          {item.Note_Moderasi}
-                        </p>
-                      )}
-                      
-                      {item.Dokumentasi && (
-                        <div className="flex justify-center pt-1">
-                          <button
-                            type="button"
-                            onClick={() => openPhotoEvidence(item)}
-                            className="inline-flex items-center gap-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 px-4 py-2 rounded-lg transition-colors shadow-sm"
-                          >
-                            <Camera size={14} /> Lihat Bukti Foto
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                  </button>
                 );
               })
             )}
@@ -614,7 +559,7 @@ export default function Sensus() {
                         <span className="text-lg font-extrabold text-amber-700 block">
                           {Math.round((windowBreakdown.partial / totalWindowReports) * 100)}%
                         </span>
-                        <span className="text-[11px] font-semibold text-slate-600">Partial ({windowBreakdown.partial})</span>
+                        <span className="text-[11px] font-semibold text-slate-600">Setengah ({windowBreakdown.partial})</span>
                       </div>
                       <div className="bg-slate-100 border border-slate-200 rounded-xl p-2.5">
                         <span className="text-lg font-extrabold text-slate-700 block">
@@ -658,11 +603,11 @@ export default function Sensus() {
 
             <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
               <h3 className="font-bold text-slate-900 mb-4 flex items-center gap-2">
-                <Trophy className="text-yellow-500" size={20} /> Leaderboard Relawan
+                <Trophy className="text-yellow-500" size={20} /> Leaderboard Kontributor
               </h3>
               
               {leaderboard.length === 0 ? (
-                <p className="text-sm text-slate-500 text-center py-6">Belum ada data relawan aktif.</p>
+                <p className="text-sm text-slate-500 text-center py-6">Belum ada data kontributor aktif.</p>
               ) : (
                 <div className="space-y-3">
                   {leaderboard.map((user, idx) => (
@@ -718,7 +663,7 @@ export default function Sensus() {
                   </div>
                   <div className="flex items-center gap-2">
                     <CheckCircle2 size={14} className="text-kai shrink-0" />
-                    <span>Username pelapor tampil di Leaderboard (opsional)</span>
+                    <span>Username pelapor tampil di Leaderboard</span>
                   </div>
                 </div>
               </div>
@@ -853,140 +798,288 @@ export default function Sensus() {
         </button>
       )}
 
-      {/* MODAL LIGHTBOX BUKTI FOTO */}
-      {photoModal && (
-        <div
-          className="fixed inset-0 z-70 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setPhotoModal(null)}
-        >
+      {/* POPUP DETAIL LAPORAN SENSUS */}
+      {selectedReport && (() => {
+        const ui = getStatusUI(selectedReport.Status_Review);
+        const cleanUsername = (selectedReport.Username_Instagram || '').replace(/^@+/, '');
+        const initial = cleanUsername ? cleanUsername.charAt(0).toUpperCase() : '?';
+        const currentPhoto = detailPhotos[selectedPhotoIndex];
+
+        return (
           <div
-            className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-slate-200"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-70 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+            onClick={() => setSelectedReport(null)}
           >
-            {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-slate-50">
-              <div className="min-w-0 pr-3">
-                <h3 className="text-sm font-extrabold text-slate-900 truncate">{photoModal.title}</h3>
-                <p className="text-[11px] text-slate-500 truncate">{photoModal.subtitle}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPhotoModal(null)}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 transition-colors shrink-0"
-                aria-label="Tutup pratinjau"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Area Gambar */}
-            <div className="relative bg-slate-950 min-h-64 max-h-[68vh] flex items-center justify-center overflow-hidden">
-              {photoLoading && !photoError && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-300 z-10 pointer-events-none">
-                  <Loader2 className="animate-spin text-kai mb-2" size={28} />
-                  <span className="text-xs font-medium">Memuat bukti foto...</span>
+            <div
+              className="bg-white rounded-2xl max-w-xl w-full max-h-[88vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header Pelapor & Status */}
+              <div className="flex items-center justify-between gap-3 px-4 py-3.5 border-b border-slate-100 bg-slate-50 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-white border border-slate-200 flex items-center justify-center font-bold text-sm text-slate-700 shrink-0">
+                    {initial}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1 text-sm font-bold text-slate-900 truncate">
+                      <AtSign size={13} className="text-pink-500 shrink-0" />
+                      <span className="truncate">{cleanUsername || 'anonim'}</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 truncate">{selectedReport.Timestamp}</p>
+                  </div>
                 </div>
-              )}
 
-              {photoError ? (
-                <div className="p-8 text-center text-slate-300 max-w-sm">
-                  <ImageOff className="mx-auto text-slate-500 mb-3" size={36} />
-                  <p className="text-sm font-bold text-white mb-1">Pratinjau tidak dapat dimuat</p>
-                  <p className="text-xs text-slate-400 mb-4 leading-relaxed">
-                    File mungkin masih diset pribadi di Google Drive atau formatnya bukan gambar langsung.
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className={`text-[11px] font-bold px-2.5 py-1 rounded-full inline-flex items-center gap-1 ${ui.badge}`}>
+                    {ui.icon} {ui.text}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedReport(null)}
+                    className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 transition-colors"
+                    aria-label="Tutup detail"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Isi Detail Laporan */}
+              <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
+                {/* Identitas KA */}
+                <div className="flex items-start gap-2.5">
+                  <Train size={18} className="text-kai shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-slate-900 text-base sm:text-lg leading-snug">
+                      {selectedReport.Nama_Kereta || 'Kereta'}{' '}
+                      {selectedReport.Nomor_Perjalanan && (
+                        <span className="text-sm font-normal text-slate-500">
+                          (KA {selectedReport.Nomor_Perjalanan})
+                        </span>
+                      )}
+                    </h3>
+                    {(selectedReport.Jenis_Rangkaian || selectedReport.Tanggal_Perjalanan) && (
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 mt-0.5">
+                        {selectedReport.Jenis_Rangkaian && (
+                          <span
+                            className={`font-semibold ${
+                              isEksekutifClass(selectedReport.Jenis_Rangkaian)
+                                ? 'text-blue-600'
+                                : 'text-kai'
+                            }`}
+                          >
+                            {formatKelasRingkas(selectedReport.Jenis_Rangkaian)}
+                          </span>
+                        )}
+                        {selectedReport.Jenis_Rangkaian && selectedReport.Tanggal_Perjalanan && (
+                          <span aria-hidden="true">·</span>
+                        )}
+                        {selectedReport.Tanggal_Perjalanan && (
+                          <span>Naik {selectedReport.Tanggal_Perjalanan}</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Detail Kursi & Sarana */}
+                <div className="flex flex-wrap gap-2">
+                  <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
+                    <span className="text-xs text-slate-500">Kursi</span>
+                    <span className="font-mono font-bold text-slate-900 bg-white px-2 py-0.5 rounded border border-slate-200">
+                      {selectedReport.Nomor_Kursi}{selectedReport.Huruf_Kursi}
+                    </span>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
+                    <span className="text-xs text-slate-500">Kereta</span>
+                    <span className="font-bold text-slate-900">
+                      {formatCarLabel(selectedReport.Gerbong).replace(/^kereta\s+/i, '')}
+                    </span>
+                  </div>
+                  {selectedReport.Nomor_Seri?.trim() && selectedReport.Nomor_Seri.trim() !== '-' && (
+                    <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
+                      <span className="text-xs text-slate-500">Nomor Seri Rangkaian</span>
+                      <span className="font-mono text-xs font-bold text-slate-900">
+                        {selectedReport.Nomor_Seri.trim()}
+                      </span>
+                    </div>
+                  )}
+                  <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
+                    <span className="text-xs text-slate-500">Jendela</span>
+                    <span className="text-sm font-bold text-slate-800">
+                      {selectedReport.Keadaan_Jendela || '-'}
+                    </span>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
+                    <span className="text-xs text-slate-500">Hadap</span>
+                    <span className="text-sm font-bold text-slate-800">
+                      {selectedReport.Arah_Hadap || '-'}
+                    </span>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
+                    <span className="text-xs text-slate-500">Sisi</span>
+                    <span className="text-sm font-bold text-slate-800">
+                      {selectedReport.Sisi_AD || '-'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Deskripsi Trainset */}
+                {selectedReport.Konfigurasi_Rangkaian?.trim() &&
+                  selectedReport.Konfigurasi_Rangkaian.trim() !== '-' && (
+                    <div className="bg-orange-50/70 border border-orange-200/80 px-3.5 py-2.5 rounded-xl">
+                      <span className="block text-[11px] font-bold text-slate-500 mb-0.5">
+                        Deskripsi Trainset
+                      </span>
+                      <p className="text-xs sm:text-sm font-medium text-slate-800 leading-relaxed">
+                        {selectedReport.Konfigurasi_Rangkaian.trim()}
+                      </p>
+                    </div>
+                  )}
+
+                {/* Catatan Pelapor */}
+                {selectedReport.Catatan && (
+                  <div className="bg-slate-50 p-3 rounded-xl rounded-tl-none border border-slate-100">
+                    <p className="text-sm text-slate-600 italic">&quot;{selectedReport.Catatan}&quot;</p>
+                  </div>
+                )}
+
+                {/* Catatan Moderator */}
+                {selectedReport.Note_Moderasi && (
+                  <p className="text-xs text-slate-500">
+                    <span className="font-semibold text-slate-700">Catatan Moderator:</span>{' '}
+                    {selectedReport.Note_Moderasi}
                   </p>
-                  <a
-                    href={photoModal.photos[photoModal.index].originalUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 bg-kai text-white text-xs font-bold px-4 py-2.5 rounded-lg hover:bg-[#d97318] transition-colors"
-                  >
-                    Buka di Google Drive <ExternalLink size={14} />
-                  </a>
-                </div>
-              ) : (
-                <img
-                  key={photoModal.photos[photoModal.index].previewUrl}
-                  src={photoModal.photos[photoModal.index].previewUrl}
-                  alt={photoModal.title}
-                  onLoad={() => setPhotoLoading(false)}
-                  onError={() => {
-                    setPhotoLoading(false);
-                    setPhotoError(true);
-                  }}
-                  className={`max-h-[68vh] w-full object-contain transition-opacity duration-200 ${
-                    photoLoading ? 'opacity-0' : 'opacity-100'
-                  }`}
-                />
-              )}
+                )}
 
-              {photoModal.photos.length > 1 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPhotoError(false);
-                      setPhotoLoading(true);
-                      setPhotoModal((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              index: (prev.index - 1 + prev.photos.length) % prev.photos.length,
-                            }
-                          : null
-                      );
-                    }}
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 bg-slate-900/80 text-white p-2 rounded-full hover:bg-slate-900 transition-colors"
-                    aria-label="Foto sebelumnya"
-                  >
-                    <ChevronLeft size={18} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPhotoError(false);
-                      setPhotoLoading(true);
-                      setPhotoModal((prev) =>
-                        prev ? { ...prev, index: (prev.index + 1) % prev.photos.length } : null
-                      );
-                    }}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 bg-slate-900/80 text-white p-2 rounded-full hover:bg-slate-900 transition-colors"
-                    aria-label="Foto berikutnya"
-                  >
-                    <ChevronRight size={18} />
-                  </button>
-                </>
-              )}
-            </div>
+                {/* Bukti Foto Langsung Render */}
+                {currentPhoto && (
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-700 inline-flex items-center gap-1.5">
+                        <Camera size={14} className="text-kai" />
+                        Bukti Foto
+                        {detailPhotos.length > 1 && (
+                          <span className="font-normal text-slate-400">
+                            ({selectedPhotoIndex + 1}/{detailPhotos.length})
+                          </span>
+                        )}
+                      </span>
+                      <a
+                        href={currentPhoto.originalUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 hover:text-slate-900"
+                      >
+                        Buka Asli <ExternalLink size={11} />
+                      </a>
+                    </div>
 
-            {/* Footer */}
-            <div className="flex items-center justify-between px-4 py-3 bg-white border-t border-slate-100">
-              <div className="text-xs text-slate-500 font-medium">
-                {photoModal.photos.length > 1
-                  ? `Foto ${photoModal.index + 1} dari ${photoModal.photos.length}`
-                  : 'Dokumentasi relawan'}
+                    <div className="relative bg-slate-950 rounded-xl min-h-52 max-h-[50vh] flex items-center justify-center overflow-hidden border border-slate-200">
+                      {photoLoading && !photoError && (
+                        <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-300 z-10 pointer-events-none">
+                          <Loader2 className="animate-spin text-kai mb-2" size={26} />
+                          <span className="text-xs font-medium">Memuat bukti foto...</span>
+                        </div>
+                      )}
+
+                      {photoError ? (
+                        <div className="p-6 text-center text-slate-300 max-w-sm">
+                          <ImageOff className="mx-auto text-slate-500 mb-2.5" size={32} />
+                          <p className="text-sm font-bold text-white mb-1">
+                            Pratinjau tidak dapat dimuat
+                          </p>
+                          <p className="text-xs text-slate-400 mb-4 leading-relaxed">
+                            File mungkin masih diset pribadi di Google Drive atau formatnya bukan gambar langsung.
+                          </p>
+                          <a
+                            href={currentPhoto.originalUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 bg-kai text-white text-xs font-bold px-4 py-2 rounded-lg hover:bg-[#d97318] transition-colors"
+                          >
+                            Buka di Google Drive <ExternalLink size={13} />
+                          </a>
+                        </div>
+                      ) : (
+                        <img
+                          key={currentPhoto.previewUrl}
+                          src={currentPhoto.previewUrl}
+                          alt={`Bukti foto ${selectedReport.Nama_Kereta || 'Kereta'} Kursi ${selectedReport.Nomor_Kursi}${selectedReport.Huruf_Kursi}`}
+                          onLoad={() => setPhotoLoading(false)}
+                          onError={() => {
+                            setPhotoLoading(false);
+                            setPhotoError(true);
+                          }}
+                          className={`max-h-[50vh] w-full object-contain transition-opacity duration-200 ${
+                            photoLoading ? 'opacity-0' : 'opacity-100'
+                          }`}
+                        />
+                      )}
+
+                      {detailPhotos.length > 1 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPhotoError(false);
+                              setPhotoLoading(true);
+                              setSelectedPhotoIndex(
+                                (prev) => (prev - 1 + detailPhotos.length) % detailPhotos.length
+                              );
+                            }}
+                            className="absolute left-2 top-1/2 -translate-y-1/2 bg-slate-900/80 text-white p-1.5 rounded-full hover:bg-slate-900 transition-colors"
+                            aria-label="Foto sebelumnya"
+                          >
+                            <ChevronLeft size={18} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPhotoError(false);
+                              setPhotoLoading(true);
+                              setSelectedPhotoIndex((prev) => (prev + 1) % detailPhotos.length);
+                            }}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 bg-slate-900/80 text-white p-1.5 rounded-full hover:bg-slate-900 transition-colors"
+                            aria-label="Foto berikutnya"
+                          >
+                            <ChevronRight size={18} />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
-              <div className="flex items-center gap-2">
-                <a
-                  href={photoModal.photos[photoModal.index].originalUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition-colors"
-                >
-                  Buka Asli <ExternalLink size={12} />
-                </a>
+
+              {/* Footer Modal */}
+              <div className="flex items-center justify-between gap-2 px-4 py-3 bg-slate-50 border-t border-slate-100 shrink-0">
+                <div>
+                  {selectedReport.Nomor_Perjalanan && (
+                    <Link
+                      to={`/seatmap/${encodeURIComponent(
+                        selectedReport.Nomor_Perjalanan.replace(/^ka\s*/i, '').trim()
+                      )}`}
+                      onClick={() => setSelectedReport(null)}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-kai hover:underline"
+                    >
+                      Lihat Denah KA {selectedReport.Nomor_Perjalanan.replace(/^ka\s*/i, '').trim()}{' '}
+                      <ArrowUpRight size={13} />
+                    </Link>
+                  )}
+                </div>
                 <button
                   type="button"
-                  onClick={() => setPhotoModal(null)}
-                  className="text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 px-3.5 py-1.5 rounded-lg transition-colors"
+                  onClick={() => setSelectedReport(null)}
+                  className="text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 px-4 py-2 rounded-lg transition-colors"
                 >
                   Tutup
                 </button>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
     </div>
   );

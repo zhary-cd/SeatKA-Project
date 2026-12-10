@@ -104,7 +104,8 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          // Dev SW relies on Vite HMR (import.meta.hot.send); disable when HMR is off.
+          enabled: process.env.DISABLE_HMR !== 'true',
           type: 'module',
         },
       }),
