@@ -21,7 +21,7 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'SeatKA - Sensus Kursi Kereta',
+          name: 'SeatKA',
           short_name: 'SeatKA',
           description:
             'Cek posisi jendela dan arah hadap kursi kereta api Indonesia berdasarkan prediksi dan sensus komunitas.',

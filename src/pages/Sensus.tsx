@@ -130,17 +130,20 @@ export default function Sensus() {
     };
   }, []);
 
+  const isBanned = (status?: string) =>
+    String(status || '').trim().toLowerCase() === 'banned';
   const isRejected = (status?: string) =>
     String(status || '').trim().toLowerCase() === 'ditolak';
 
-  const visibleForumData = data.filter((d) => !isRejected(d.Status_Review));
+  const visibleForumData = data.filter((d) => !isBanned(d.Status_Review));
+  const activeStatsData = visibleForumData.filter((d) => !isRejected(d.Status_Review));
   const totalLaporan = visibleForumData.length;
   const totalApproved = visibleForumData.filter(
     (d) => String(d.Status_Review || '').trim().toLowerCase() === 'disetujui'
   ).length;
 
   const userCounts: Record<string, number> = {};
-  visibleForumData.forEach(item => {
+  activeStatsData.forEach(item => {
     const user = item.Username_Instagram?.trim().replace(/^@+/, '');
     if (user && user.toLowerCase() !== 'anonim') {
       userCounts[user] = (userCounts[user] || 0) + 1;
@@ -163,7 +166,7 @@ export default function Sensus() {
   }));
   const maxClassCount = Math.max(1, ...classCoverage.map((c) => c.count));
 
-  const windowBreakdown = visibleForumData.reduce(
+  const windowBreakdown = activeStatsData.reduce(
     (acc, item) => {
       const w = (item.Keadaan_Jendela || '').toLowerCase();
       if (w.includes('penuh') || w.includes('full')) acc.full += 1;
@@ -179,7 +182,7 @@ export default function Sensus() {
   );
 
   const trainReportMap: Record<string, { name: string; nomor: string; total: number }> = {};
-  visibleForumData.forEach((item) => {
+  activeStatsData.forEach((item) => {
     const nomor = (item.Nomor_Perjalanan || '').trim();
     const nama = (item.Nama_Kereta || '').trim();
     const key = nomor || nama;
@@ -280,6 +283,8 @@ export default function Sensus() {
                 const ui = getStatusUI(item.Status_Review);
                 const cleanUsername = (item.Username_Instagram || '').replace(/^@+/, '');
                 const travelDate = item.Tanggal_Perjalanan?.trim();
+                const isItemRejected = isRejected(item.Status_Review);
+                const moderationNote = item.Note_Moderasi?.trim();
 
                 return (
                   <button
@@ -340,6 +345,13 @@ export default function Sensus() {
                           className="text-slate-300 group-hover:text-slate-600 transition-colors shrink-0"
                         />
                       </div>
+
+                      {isItemRejected && moderationNote && (
+                        <div className="bg-red-50 border border-red-200/80 rounded-xl px-3 py-2 text-xs text-red-800 leading-relaxed">
+                          <span className="font-bold">Catatan Moderasi:</span>{' '}
+                          <span>{moderationNote}</span>
+                        </div>
+                      )}
                     </div>
                   </button>
                 );
@@ -545,7 +557,7 @@ export default function Sensus() {
                   <h3 className="font-bold text-slate-900 mb-3 flex items-center gap-2 text-sm">
                     <PanelTop className="text-kai" size={17} /> Sebaran Kondisi Jendela Masuk
                   </h3>
-                  {visibleForumData.length === 0 ? (
+                  {activeStatsData.length === 0 ? (
                     <p className="text-xs text-slate-400 italic">Belum ada data laporan masuk.</p>
                   ) : (
                     <div className="grid grid-cols-3 gap-2 text-center">
@@ -945,11 +957,21 @@ export default function Sensus() {
                 )}
 
                 {/* Catatan Moderator */}
-                {selectedReport.Note_Moderasi && (
-                  <p className="text-xs text-slate-500">
-                    <span className="font-semibold text-slate-700">Catatan Moderator:</span>{' '}
-                    {selectedReport.Note_Moderasi}
-                  </p>
+                {selectedReport.Note_Moderasi?.trim() && (
+                  <div
+                    className={`px-3.5 py-2.5 rounded-xl border text-xs leading-relaxed ${
+                      isRejected(selectedReport.Status_Review)
+                        ? 'bg-red-50 border-red-200 text-red-900'
+                        : 'bg-slate-50 border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <span className="font-bold block mb-0.5">
+                      {isRejected(selectedReport.Status_Review)
+                        ? 'Catatan Penolakan / Moderasi'
+                        : 'Catatan Moderator'}
+                    </span>
+                    <p>{selectedReport.Note_Moderasi.trim()}</p>
+                  </div>
                 )}
 
                 {/* Bukti Foto Langsung Render */}

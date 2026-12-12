@@ -14,7 +14,11 @@ const URL_UPDATE_LOG =
 const URL_DENAH_KURSI =
   'https://docs.google.com/spreadsheets/d/e/2PACX-1vRNUX7-N755OVj8Hd-__iOCziD8SgynZGhQovSdT0aCf98TAko_cTUT15yx22qCJQQelmzIPauj-Nlc/pub?gid=627367925&single=true&output=csv';
 
-const OPTIONAL_GAS_API_URL = (import.meta.env.VITE_GAS_API_URL || '').trim();
+const DEFAULT_GAS_API_URL =
+  'https://script.google.com/macros/s/AKfycbxZKPBUunhhXuJ_gR7P8B0OwHPQrt5hBai2IRu7_ZIJRJrndOoh2bxZYMxLMLtCgxgiAw/exec';
+const OPTIONAL_GAS_API_URL = (
+  import.meta.env.VITE_GAS_API_URL || DEFAULT_GAS_API_URL
+).trim();
 
 export interface KeretaData {
   Nama_KA: string;
@@ -50,7 +54,7 @@ export interface SensusData {
   Catatan: string;
   Dokumentasi: string;
   Username_Instagram: string;
-  Status_Review?: 'Pending' | 'Disetujui' | 'Ditolak';
+  Status_Review?: 'Pending' | 'Disetujui' | 'Ditolak' | 'Banned';
   Note_Moderasi?: string;
 }
 
@@ -157,11 +161,16 @@ async function fetchCsvWithTimeout<T>(
   }
 }
 
+interface GasFetchResult<T> {
+  data: T[];
+  isStaleOnRefresh: boolean;
+}
+
 async function fetchGasSheetIfConfigured<T>(
   sheetKey: string,
   forceRefresh = false,
   timeoutMs = 8000
-): Promise<T[] | null> {
+): Promise<GasFetchResult<T> | null> {
   if (!OPTIONAL_GAS_API_URL) return null;
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
@@ -177,21 +186,40 @@ async function fetchGasSheetIfConfigured<T>(
     );
     if (!res.ok) return null;
     const json = await res.json();
+    let isStaleOnRefresh = false;
     if (shouldRefreshGas && json && typeof json.updatedAt === 'string') {
       const updatedMs = Date.parse(json.updatedAt);
-      // Jika GAS masih memakai versi lama / cache lama (> 45 detik), fallback ke CSV terbaru
       if (!Number.isNaN(updatedMs) && Date.now() - updatedMs > 45_000) {
-        return null;
+        isStaleOnRefresh = true;
       }
     }
     if (json && Array.isArray(json.data)) {
-      return json.data as T[];
+      return { data: json.data as T[], isStaleOnRefresh };
     }
     return null;
   } catch {
     return null;
   } finally {
     window.clearTimeout(timer);
+  }
+}
+
+async function fetchSheetRowsWithFallback<T>(
+  sheetKey: string,
+  csvUrl: string,
+  forceRefresh = false
+): Promise<T[]> {
+  const gasRes = await fetchGasSheetIfConfigured<T>(sheetKey, forceRefresh);
+  if (gasRes && !gasRes.isStaleOnRefresh) {
+    return gasRes.data;
+  }
+  try {
+    return await fetchCsvWithTimeout<T>(csvUrl, 9000, forceRefresh);
+  } catch (csvErr) {
+    if (gasRes) {
+      return gasRes.data;
+    }
+    throw csvErr;
   }
 }
 
@@ -325,10 +353,11 @@ export const parseNomorKaList = (raw?: string): string[] => {
 
 export const normalizeSensusStatus = (
   status?: string
-): 'Pending' | 'Disetujui' | 'Ditolak' => {
+): 'Pending' | 'Disetujui' | 'Ditolak' | 'Banned' => {
   const s = String(status || '').trim().toLowerCase();
   if (s === 'disetujui' || s === 'valid' || s === 'approved') return 'Disetujui';
   if (s === 'ditolak' || s === 'rejected') return 'Ditolak';
+  if (s === 'banned' || s === 'ban' || s === 'spam' || s === 'hidden') return 'Banned';
   return 'Pending';
 };
 
@@ -337,6 +366,45 @@ export const formatCarLabel = (raw?: string): string => {
   if (!val) return '-';
   if (/^\d+$/.test(val)) return `Kereta ${val}`;
   return val;
+};
+
+export const isAlwaysForwardClass = (rawJenis?: string): boolean => {
+  const low = String(rawJenis || '')
+    .toLowerCase()
+    .replace(/[()]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!low) return false;
+
+  if (
+    /\b(eks|ekse|eksekutif|k1|luxury|panoramic|compartment|suite|priority)\b/.test(
+      low
+    )
+  ) {
+    return true;
+  }
+
+  if (
+    /\b(eko|ekonomi|k3)\b/.test(low) &&
+    (low.includes('new gen') ||
+      low.includes('new generation') ||
+      /\bng\b/.test(low) ||
+      low.includes('ssng') ||
+      low.includes('modif') ||
+      low.includes('retrofit'))
+  ) {
+    return true;
+  }
+
+  if (
+    low.includes('ssng') ||
+    low.includes('new gen') ||
+    low.includes('new generation')
+  ) {
+    return true;
+  }
+
+  return false;
 };
 
 export const resolveRelasi = (relasi: string, stationMap: Record<string, string>): string => {
@@ -369,9 +437,11 @@ export const fetchKeretaData = async (forceRefresh = false): Promise<KeretaData[
     FIVE_MIN_MS,
     ONE_DAY_MS,
     async () => {
-      const rows =
-        (await fetchGasSheetIfConfigured<any>('daftar_ka', forceRefresh)) ??
-        (await fetchCsvWithTimeout<any>(URL_DAFTAR_KA, 9000, forceRefresh));
+      const rows = await fetchSheetRowsWithFallback<any>(
+        'daftar_ka',
+        URL_DAFTAR_KA,
+        forceRefresh
+      );
       return rows.map((row) => {
         const rangEkonomi = cleanRangkaianToken(row.Rangkaian_Ekonomi);
         const rangEksekutif = cleanRangkaianToken(row.Rangkaian_Eksekutif);
@@ -404,9 +474,11 @@ export const fetchStasiunData = async (forceRefresh = false): Promise<StasiunDat
     ONE_HOUR_MS,
     ONE_DAY_MS * 7,
     async () => {
-      const rows =
-        (await fetchGasSheetIfConfigured<StasiunData>('stasiun', forceRefresh)) ??
-        (await fetchCsvWithTimeout<StasiunData>(URL_STASIUN, 9000, forceRefresh));
+      const rows = await fetchSheetRowsWithFallback<StasiunData>(
+        'stasiun',
+        URL_STASIUN,
+        forceRefresh
+      );
       return rows.map((st) => ({
         Nama_Stasiun: String(st.Nama_Stasiun || '').trim(),
         Kode_Stasiun: String(st.Kode_Stasiun || '').trim(),
@@ -422,9 +494,11 @@ export const fetchSensusData = async (forceRefresh = false): Promise<SensusData[
     FIVE_MIN_MS,
     ONE_DAY_MS,
     async () => {
-      const rows =
-        (await fetchGasSheetIfConfigured<Record<string, unknown>>('sensus', forceRefresh)) ??
-        (await fetchCsvWithTimeout<Record<string, unknown>>(URL_SENSUS, 9000, forceRefresh));
+      const rows = await fetchSheetRowsWithFallback<Record<string, unknown>>(
+        'sensus',
+        URL_SENSUS,
+        forceRefresh
+      );
 
       const pick = (
         row: Record<string, unknown>,
@@ -459,7 +533,14 @@ export const fetchSensusData = async (forceRefresh = false): Promise<SensusData[
           const [day, month, year] = datePart.split('/');
           if (!day || !month || !year) return 0;
           const [hour = '00', minute = '00', second = '00'] = (timePart || '').split(/[.:]/);
-          return new Date(`${year}-${month}-${day}T${hour}:${minute}:${second}`).getTime() || 0;
+          return (
+            new Date(
+              `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}T${hour.padStart(
+                2,
+                '0'
+              )}:${minute.padStart(2, '0')}:${second.padStart(2, '0')}`
+            ).getTime() || 0
+          );
         } catch {
           return 0;
         }
@@ -467,7 +548,11 @@ export const fetchSensusData = async (forceRefresh = false): Promise<SensusData[
 
       return [...rows]
         .map((row) => {
-          const timestamp = pick(row, ['Timestamp']);
+          const timestamp = pick(
+            row,
+            ['Timestamp', 'Cap waktu', 'Cap Waktu', 'Waktu'],
+            (h) => h.includes('timestamp') || h.includes('cap waktu')
+          );
           const namaKereta = pick(row, ['Nama Kereta', 'Nama_Kereta']);
           const nomorPerjalanan = pick(row, ['Nomor Perjalanan', 'Nomor_Perjalanan']);
           const tanggalPerjalanan = pick(row, ['Tanggal Perjalanan', 'Tanggal_Perjalanan']).replace(
@@ -515,7 +600,13 @@ export const fetchSensusData = async (forceRefresh = false): Promise<SensusData[
             'Username_Instagram',
             'Username',
           ]);
-          const arahHadap = pick(row, ['Arah Hadap Kursi', 'Arah_Hadap']);
+          const rawArahHadap = pick(row, ['Arah Hadap Kursi', 'Arah_Hadap']);
+          const arahHadap =
+            rawArahHadap && rawArahHadap !== '-'
+              ? rawArahHadap
+              : isAlwaysForwardClass(jenisRangkaian)
+              ? 'Searah laju kereta'
+              : '';
           const gerbong = pick(
             row,
             [
@@ -547,7 +638,17 @@ export const fetchSensusData = async (forceRefresh = false): Promise<SensusData[
           const statusReview = normalizeSensusStatus(
             pick(row, ['Status_Review', 'Status Review'])
           );
-          const noteModerasi = pick(row, ['Note Moderasi', 'Note_Moderasi']);
+          const noteModerasi = pick(
+            row,
+            [
+              'Note Moderasi',
+              'Note_Moderasi',
+              'Catatan Moderasi',
+              'Catatan_Moderasi',
+              'Catatan Moderator',
+            ],
+            (h) => h.includes('moderasi') || h.includes('moderator')
+          );
 
           return {
             Timestamp: timestamp,
@@ -591,9 +692,11 @@ export const fetchUpdateLogData = async (forceRefresh = false): Promise<UpdateLo
     FIVE_MIN_MS,
     ONE_DAY_MS,
     async () => {
-      const rows =
-        (await fetchGasSheetIfConfigured<UpdateLogData>('update_log', forceRefresh)) ??
-        (await fetchCsvWithTimeout<UpdateLogData>(URL_UPDATE_LOG, 9000, forceRefresh));
+      const rows = await fetchSheetRowsWithFallback<UpdateLogData>(
+        'update_log',
+        URL_UPDATE_LOG,
+        forceRefresh
+      );
       return [...rows]
         .map((row) => ({
           Tanggal: String(row.Tanggal || '')
@@ -618,9 +721,10 @@ const fetchDenahRows = async (forceRefresh = false): Promise<DenahRow[]> => {
     FIVE_MIN_MS,
     ONE_DAY_MS,
     async () => {
-      return (
-        (await fetchGasSheetIfConfigured<DenahRow>('denah_kursi', forceRefresh)) ??
-        (await fetchCsvWithTimeout<DenahRow>(URL_DENAH_KURSI, 9000, forceRefresh))
+      return fetchSheetRowsWithFallback<DenahRow>(
+        'denah_kursi',
+        URL_DENAH_KURSI,
+        forceRefresh
       );
     },
     forceRefresh
