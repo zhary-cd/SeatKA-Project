@@ -3,6 +3,7 @@ import type { CarLayout, FacingStatus, SeatItem, TrainLayout, WindowStatus } fro
 export interface CompactCarLayout {
   id: string;
   name: string;
+  unmapped?: boolean;
   nomorSeri?: string;
   cols: string;
   splitAt?: number;
@@ -26,12 +27,14 @@ const WINDOW_ENCODE: Record<WindowStatus, string> = {
   Full: 'F',
   Partial: 'P',
   Blank: 'B',
+  'Belum Pasti': 'U',
 };
 
 const WINDOW_DECODE: Record<string, WindowStatus> = {
   F: 'Full',
   P: 'Partial',
   B: 'Blank',
+  U: 'Belum Pasti',
 };
 
 const FACING_ENCODE: Record<FacingStatus, string> = {
@@ -66,11 +69,33 @@ export function normalizeWindow(value: unknown): WindowStatus {
   const raw = String(value ?? '').trim().toLowerCase();
   if (raw === 'partial' || raw === 'sebagian' || raw.includes('setengah')) return 'Partial';
   if (raw === 'blank' || raw === 'tanpa jendela' || raw === 'tembok') return 'Blank';
+  if (
+    raw === 'belum pasti' ||
+    raw === 'belum bisa dipastikan' ||
+    raw === 'uncertain' ||
+    raw === 'unknown' ||
+    raw === '?'
+  ) {
+    return 'Belum Pasti';
+  }
   return 'Full';
 }
 
 export function encodeTrainLayout(layout: TrainLayout): CompactTrainLayout {
   const compactCars: CompactCarLayout[] = (layout.cars || []).map((car) => {
+    const cleanSeri = car.nomorSeri?.trim() || '';
+
+    if (car.unmapped) {
+      return {
+        id: car.id,
+        name: car.name,
+        unmapped: true,
+        ...(cleanSeri ? { nomorSeri: cleanSeri } : {}),
+        cols: '',
+        grid: [],
+      };
+    }
+
     const colsArr = car.cols || [];
     const colsStr = colsArr.join('');
     const rowCount = car.rows || 0;
@@ -93,22 +118,23 @@ export function encodeTrainLayout(layout: TrainLayout): CompactTrainLayout {
       grid.push(rowCode);
     }
 
+    const colsUpper = colsStr.toUpperCase();
     const defaultSplit =
       colsArr.length >= 5
         ? (colsArr[0] || '').toUpperCase() === 'E' ||
           (colsArr[colsArr.length - 1] || '').toUpperCase() === 'A'
-          ? 3
-          : 2
+          ? 2
+          : 3
         : Math.ceil(colsArr.length / 2);
 
+    const isFixedPsoCols = colsUpper === 'ABCDE' || colsUpper === 'EDCBA';
     const hasCustomSplit =
+      !isFixedPsoCols &&
       typeof car.splitAt === 'number' &&
       Number.isInteger(car.splitAt) &&
       car.splitAt >= 1 &&
       car.splitAt < colsArr.length &&
       car.splitAt !== defaultSplit;
-
-    const cleanSeri = car.nomorSeri?.trim() || '';
 
     return {
       id: car.id,
@@ -142,6 +168,21 @@ export function decodeTrainLayout(raw: unknown): TrainLayout | null {
 
   if (obj.v === 2 && Array.isArray(obj.cars)) {
     const cars: CarLayout[] = obj.cars.map((car: CompactCarLayout) => {
+      const cleanSeri = typeof car.nomorSeri === 'string' ? car.nomorSeri.trim() : '';
+
+      if (car.unmapped) {
+        return {
+          id: car.id,
+          name: car.name,
+          unmapped: true,
+          ...(cleanSeri ? { nomorSeri: cleanSeri } : {}),
+          rows: 0,
+          cols: [],
+          reverse: false,
+          items: {},
+        };
+      }
+
       const colsArr = String(car.cols || 'ABCD').split('').filter(Boolean);
       const grid = Array.isArray(car.grid) ? car.grid : [];
       const rowCount = grid.length;
@@ -162,15 +203,16 @@ export function decodeTrainLayout(raw: unknown): TrainLayout | null {
         });
       });
 
+      const colsUpper = colsArr.join('').toUpperCase();
+      const isFixedPsoCols = colsUpper === 'ABCDE' || colsUpper === 'EDCBA';
       const validSplitAt =
+        !isFixedPsoCols &&
         typeof car.splitAt === 'number' &&
         Number.isInteger(car.splitAt) &&
         car.splitAt >= 1 &&
         car.splitAt < colsArr.length
           ? car.splitAt
           : undefined;
-
-      const cleanSeri = typeof car.nomorSeri === 'string' ? car.nomorSeri.trim() : '';
 
       return {
         id: car.id,
@@ -202,6 +244,20 @@ export function decodeTrainLayout(raw: unknown): TrainLayout | null {
   // Legacy v1 TrainLayout
   if (Array.isArray(obj.cars)) {
     const cars: CarLayout[] = obj.cars.map((car: any) => {
+      const cleanSeri = typeof car.nomorSeri === 'string' ? car.nomorSeri.trim() : '';
+      if (car.unmapped) {
+        return {
+          id: car.id,
+          name: car.name,
+          unmapped: true,
+          ...(cleanSeri ? { nomorSeri: cleanSeri } : {}),
+          rows: 0,
+          cols: [],
+          reverse: false,
+          items: {},
+        };
+      }
+
       const normalizedItems: Record<string, SeatItem> = {};
       if (car.items && typeof car.items === 'object') {
         Object.entries(car.items).forEach(([key, val]: [string, any]) => {
@@ -214,14 +270,16 @@ export function decodeTrainLayout(raw: unknown): TrainLayout | null {
         });
       }
       const legacyCols = Array.isArray(car.cols) ? car.cols : ['A', 'B', 'C', 'D'];
+      const legacyColsUpper = legacyCols.join('').toUpperCase();
+      const isFixedPsoCols = legacyColsUpper === 'ABCDE' || legacyColsUpper === 'EDCBA';
       const validSplitAt =
+        !isFixedPsoCols &&
         typeof car.splitAt === 'number' &&
         Number.isInteger(car.splitAt) &&
         car.splitAt >= 1 &&
         car.splitAt < legacyCols.length
           ? car.splitAt
           : undefined;
-      const cleanSeri = typeof car.nomorSeri === 'string' ? car.nomorSeri.trim() : '';
 
       return {
         id: car.id,

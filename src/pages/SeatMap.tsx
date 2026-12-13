@@ -301,6 +301,7 @@ export default function SeatMap() {
   const activeCarRevolving = activeCar
     ? isCarRevolving(activeCar.name, trainData.tipeRangkaian)
     : false;
+  const isActiveCarEks = activeCar ? isEksekutifClass(activeCar.name) : false;
 
   const getSeatStyle = (seat: SeatItem, isSelected: boolean) => {
     const borderColor = isSelected ? 'border-slate-900' : '';
@@ -309,6 +310,9 @@ export default function SeatMap() {
     }
     if (seat.window === 'Partial') {
       return `bg-orange-50/30 border-2 ${borderColor || 'border-orange-300'} border-dashed text-slate-700 hover:bg-orange-50/60`;
+    }
+    if (seat.window === 'Belum Pasti') {
+      return `bg-amber-50/60 border-2 ${borderColor || 'border-amber-400'} border-dotted text-amber-900 hover:bg-amber-100/60`;
     }
     return `bg-slate-100 border-2 ${borderColor || 'border-slate-300'} text-slate-400 hover:bg-slate-200/70`;
   };
@@ -333,11 +337,13 @@ export default function SeatMap() {
       const mappedCarIdx = ts.carId
         ? trainData.cars.findIndex((c) => c.id === ts.carId)
         : -1;
-      const isMappedPassenger = ts.type === 'Kursi' && mappedCarIdx !== -1;
+      const mappedCar = mappedCarIdx !== -1 ? trainData.cars[mappedCarIdx] : null;
+      const isMappedPassenger = ts.type === 'Kursi' && Boolean(mappedCar) && !mappedCar?.unmapped;
       const isUnmappedPassenger =
-        ts.type === 'BelumTersedia' || (ts.type === 'Kursi' && mappedCarIdx === -1);
-      const isActive = isMappedPassenger && ts.carId === activeCar?.id;
+        ts.type === 'BelumTersedia' || !mappedCar || Boolean(mappedCar?.unmapped);
+      const isActive = ts.type === 'Kursi' && Boolean(mappedCar) && ts.carId === activeCar?.id;
 
+      const isCarEks = isEksekutifClass(ts.name);
       let carBox;
 
       if (ts.type === 'Loko') {
@@ -366,15 +372,27 @@ export default function SeatMap() {
           </div>
         );
       } else if (isUnmappedPassenger) {
-        const isSelectedNotice = unmappedNoticeCar === ts.name;
+        const isSelectedNotice = !mappedCar && unmappedNoticeCar === ts.name;
         carBox = (
           <button
             type="button"
-            onClick={() => setUnmappedNoticeCar(isSelectedNotice ? null : ts.name)}
+            onClick={() => {
+              if (mappedCarIdx !== -1) {
+                setActiveCarIndex(mappedCarIdx);
+                setSelectedSeat(null);
+                setUnmappedNoticeCar(null);
+              } else {
+                setUnmappedNoticeCar(isSelectedNotice ? null : ts.name);
+              }
+            }}
             className={`w-16 h-9 rounded-md border-2 border-dashed flex items-center justify-center transition-colors cursor-pointer ${
-              isSelectedNotice
-                ? 'border-amber-500 bg-amber-50 text-amber-700'
-                : 'border-slate-300 bg-slate-100/80 text-slate-400 hover:border-slate-400 hover:text-slate-600'
+              isActive || isSelectedNotice
+                ? isCarEks
+                  ? 'border-blue-600 bg-blue-50 text-blue-700 ring-2 ring-blue-200'
+                  : 'border-kai bg-orange-50 text-kai ring-2 ring-orange-200'
+                : isCarEks
+                ? 'border-blue-300 bg-blue-50/50 text-blue-500 hover:border-blue-500 hover:text-blue-700'
+                : 'border-orange-300 bg-orange-50/50 text-orange-500 hover:border-kai hover:text-kai'
             }`}
             title={`${ts.name} — Belum ada sensus`}
           >
@@ -394,15 +412,25 @@ export default function SeatMap() {
             }}
             className={`w-16 h-9 rounded-md border-2 flex items-center justify-center transition-all cursor-pointer ${
               isActive
-                ? 'border-slate-900 bg-slate-100 ring-2 ring-slate-300'
-                : 'border-slate-300 bg-white hover:border-slate-900'
+                ? isCarEks
+                  ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-200'
+                  : 'border-kai bg-orange-50 ring-2 ring-orange-200'
+                : isCarEks
+                ? 'border-blue-300 bg-white hover:border-blue-600'
+                : 'border-orange-300 bg-white hover:border-kai'
             }`}
           >
             <div className="flex gap-0.5">
               <div className="w-2 h-4 rounded-sm bg-slate-200"></div>
               <div
                 className={`w-2.5 h-4 rounded-sm ${
-                  isActive ? 'bg-slate-900' : 'bg-slate-300'
+                  isActive
+                    ? isCarEks
+                      ? 'bg-blue-600'
+                      : 'bg-kai'
+                    : isCarEks
+                    ? 'bg-blue-200'
+                    : 'bg-orange-200'
                 }`}
               ></div>
               <div className="w-2 h-4 rounded-sm bg-slate-200"></div>
@@ -411,19 +439,22 @@ export default function SeatMap() {
         );
       }
 
-      const labelColor = isMappedPassenger
-        ? isActive
-          ? 'text-slate-900'
-          : 'text-slate-700'
-        : isUnmappedPassenger
-        ? 'text-slate-400'
-        : ts.type === 'Pembangkit'
-        ? 'text-amber-700'
-        : ts.type === 'Makan'
-        ? 'text-emerald-700'
-        : ts.type === 'Bagasi'
-        ? 'text-sky-700'
-        : 'text-slate-700';
+      const labelColor =
+        isMappedPassenger || isUnmappedPassenger
+          ? isCarEks
+            ? 'text-blue-700'
+            : isUnmappedPassenger
+            ? 'text-orange-700'
+            : isActive
+            ? 'text-kai'
+            : 'text-slate-700'
+          : ts.type === 'Pembangkit'
+          ? 'text-amber-700'
+          : ts.type === 'Makan'
+          ? 'text-emerald-700'
+          : ts.type === 'Bagasi'
+          ? 'text-sky-700'
+          : 'text-slate-700';
 
       const displayName =
         ts.type === 'Makan' &&
@@ -724,8 +755,10 @@ export default function SeatMap() {
                   <ChevronLeft size={19} />
                 </button>
                 <div className="text-center">
-                  <div className="font-extrabold text-sm md:text-base text-slate-900 flex items-center justify-center gap-2 flex-wrap">
-                    <span>{activeCar.name}</span>
+                  <div className="font-extrabold text-sm md:text-base flex items-center justify-center gap-2 flex-wrap">
+                    <span className={isActiveCarEks ? 'text-blue-700' : 'text-kai'}>
+                      {activeCar.name}
+                    </span>
                     {activeCarSerials.length > 0 && (
                       <span
                         className="font-mono text-[11px] font-bold text-slate-700 bg-white border border-slate-200 px-2 py-0.5 rounded-md"
@@ -737,7 +770,9 @@ export default function SeatMap() {
                   </div>
                   <div className="text-[11px] text-slate-500 font-medium mt-0.5">
                     Kereta {activeCarIndex + 1} dari {trainData.cars.length} ·{' '}
-                    {Object.keys(activeCar.items).length} Kursi
+                    {activeCar.unmapped
+                      ? 'Belum Ada Sensus'
+                      : `${Object.keys(activeCar.items).length} Kursi`}
                   </div>
                 </div>
                 <button
@@ -759,53 +794,104 @@ export default function SeatMap() {
               {/* Tab Cepat Pilih Kereta */}
               {trainData.cars.length > 1 && (
                 <div className="flex gap-1.5 px-4 py-2.5 border-b border-slate-100 bg-white overflow-x-auto no-scrollbar">
-                  {trainData.cars.map((car, idx) => (
-                    <button
-                      key={car.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveCarIndex(idx);
-                        setSelectedSeat(null);
-                      }}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
-                        idx === activeCarIndex
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      {car.name}
-                    </button>
-                  ))}
+                  {trainData.cars.map((car, idx) => {
+                    const isCarEks = isEksekutifClass(car.name);
+                    const isCurrent = idx === activeCarIndex;
+                    return (
+                      <button
+                        key={car.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveCarIndex(idx);
+                          setSelectedSeat(null);
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
+                          isCurrent
+                            ? isCarEks
+                              ? 'bg-blue-600 text-white shadow-xs'
+                              : 'bg-kai text-white shadow-xs'
+                            : isCarEks
+                            ? `bg-blue-50/70 text-blue-700 border hover:bg-blue-100 ${
+                                car.unmapped ? 'border-dashed border-blue-300' : 'border-blue-200'
+                              }`
+                            : `bg-orange-50/70 text-kai border hover:bg-orange-100 ${
+                                car.unmapped ? 'border-dashed border-orange-300' : 'border-orange-200'
+                              }`
+                        }`}
+                      >
+                        {car.unmapped && <HelpCircle size={12} className="shrink-0" />}
+                        <span>{car.name}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
 
-              {/* Legenda Ringkas */}
-              <div className="px-3 py-2.5 border-b border-slate-100 bg-white flex flex-wrap justify-center gap-x-3 gap-y-1.5 text-[10px] sm:text-[11px] font-semibold text-slate-600">
-                <span className="inline-flex items-center gap-1">
-                  <span className="w-3 h-3 rounded-xs bg-white border-2 border-kai inline-block"></span>
-                  Jendela Full
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="w-3 h-3 rounded-xs bg-orange-50/40 border-2 border-orange-300 border-dashed inline-block"></span>
-                  Setengah
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="w-3 h-3 rounded-xs bg-slate-100 border-2 border-slate-300 inline-block"></span>
-                  Tanpa Jendela
-                </span>
-                <span className="inline-flex items-center gap-0.5 text-slate-500">
-                  <ArrowUp size={11} className="text-slate-700" /> Searah
-                </span>
-                <span className="inline-flex items-center gap-0.5 text-slate-500">
-                  <ArrowDown size={11} className="text-red-500" /> Belakang
-                </span>
-                <span className="inline-flex items-center gap-0.5 text-slate-500">
-                  <HelpCircle size={11} className="text-amber-500" /> Belum Pasti
-                </span>
-              </div>
+              {activeCar.unmapped ? (
+                <div className="p-8 md:p-12 flex flex-col items-center justify-center text-center bg-slate-50/70 min-h-80">
+                  <div
+                    className={`w-12 h-12 rounded-2xl border flex items-center justify-center mb-4 ${
+                      isActiveCarEks
+                        ? 'bg-blue-50 border-blue-200 text-blue-600'
+                        : 'bg-orange-50 border-orange-200 text-kai'
+                    }`}
+                  >
+                    <HelpCircle size={22} />
+                  </div>
+                  <h3 className="text-base md:text-lg font-extrabold text-slate-900 mb-1.5">
+                    Denah{' '}
+                    <span className={isActiveCarEks ? 'text-blue-700' : 'text-kai'}>
+                      {activeCar.name}
+                    </span>{' '}
+                    Belum Tersedia
+                  </h3>
+                  <p className="text-xs md:text-sm text-slate-500 max-w-md leading-relaxed mb-5">
+                    Kereta ini beroperasi di KA {trainData.nomorKa}, namun posisi jendela dan kursinya belum dipetakan. Silakan kembali lagi di lain waktu dan nantikan pembaruan denah berikutnya.
+                  </p>
+                  <Link
+                    to="/sensus"
+                    className={`inline-flex items-center gap-1.5 text-white text-xs font-bold px-4 py-2.5 rounded-lg transition-colors shadow-xs ${
+                      isActiveCarEks
+                        ? 'bg-blue-600 hover:bg-blue-700'
+                        : 'bg-kai hover:bg-[#d97318]'
+                    }`}
+                  >
+                    Bantu Sensus {activeCar.name} <ArrowRight size={14} />
+                  </Link>
+                </div>
+              ) : (
+                <>
+                  {/* Legenda Ringkas */}
+                  <div className="px-3 py-2.5 border-b border-slate-100 bg-white flex flex-wrap justify-center gap-x-3 gap-y-1.5 text-[10px] sm:text-[11px] font-semibold text-slate-600">
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-3 h-3 rounded-xs bg-white border-2 border-kai inline-block"></span>
+                      Jendela Full
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-3 h-3 rounded-xs bg-orange-50/40 border-2 border-orange-300 border-dashed inline-block"></span>
+                      Setengah
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-3 h-3 rounded-xs bg-slate-100 border-2 border-slate-300 inline-block"></span>
+                      Tanpa Jendela
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-3 h-3 rounded-xs bg-amber-50/70 border-2 border-amber-400 border-dotted inline-block"></span>
+                      Jendela Belum Pasti
+                    </span>
+                    <span className="inline-flex items-center gap-0.5 text-slate-500">
+                      <ArrowUp size={11} className="text-slate-700" /> Searah
+                    </span>
+                    <span className="inline-flex items-center gap-0.5 text-slate-500">
+                      <ArrowDown size={11} className="text-red-500" /> Belakang
+                    </span>
+                    <span className="inline-flex items-center gap-0.5 text-slate-500">
+                      <HelpCircle size={11} className="text-amber-500" /> Arah Belum Pasti
+                    </span>
+                  </div>
 
-              {/* Kanvas Denah Kursi */}
-              <div className="p-3 md:p-6 flex justify-center bg-slate-50/70">
+                  {/* Kanvas Denah Kursi */}
+                  <div className="p-3 md:p-6 flex justify-center bg-slate-50/70">
                 <div className="relative bg-white border border-slate-300 rounded-xl shadow-sm w-full max-w-107.5 flex flex-col overflow-hidden">
                   <div className="bg-slate-900 text-white px-3 py-2 flex items-center justify-center gap-2 text-center">
                     <ArrowUp size={12} className="shrink-0 text-kai" />
@@ -917,6 +1003,14 @@ export default function SeatMap() {
                                 {seat.id}
                               </span>
                               {renderFacingIcon(seat.facing)}
+                              {seat.window === 'Belum Pasti' && (
+                                <span
+                                  className="absolute top-0.5 right-0.5 text-[8px] font-extrabold text-amber-700 leading-none"
+                                  aria-hidden="true"
+                                >
+                                  ?
+                                </span>
+                              )}
                             </button>
                           );
                         };
@@ -949,6 +1043,8 @@ export default function SeatMap() {
                   </div>
                 </div>
               </div>
+                </>
+              )}
             </div>
 
             {/* KOLOM KANAN: DETAIL KURSI & RIWAYAT */}
@@ -963,7 +1059,11 @@ export default function SeatMap() {
                   <div>
                     <div className="flex items-baseline justify-between mb-4">
                       <div>
-                        <span className="text-xs font-semibold text-slate-400 block">
+                        <span
+                          className={`text-xs font-bold block ${
+                            isActiveCarEks ? 'text-blue-600' : 'text-kai'
+                          }`}
+                        >
                           {activeCar.name}
                         </span>
                         <p className="text-4xl font-mono font-extrabold text-slate-900 tracking-tight">
@@ -976,6 +1076,8 @@ export default function SeatMap() {
                             ? 'text-kai'
                             : selectedSeat.window === 'Partial'
                             ? 'text-amber-700'
+                            : selectedSeat.window === 'Belum Pasti'
+                            ? 'text-amber-700'
                             : 'text-slate-500'
                         }`}
                       >
@@ -983,6 +1085,8 @@ export default function SeatMap() {
                           ? 'Jendela Full'
                           : selectedSeat.window === 'Partial'
                           ? 'Jendela Setengah'
+                          : selectedSeat.window === 'Belum Pasti'
+                          ? 'Jendela Belum Pasti'
                           : 'Tanpa Jendela'}
                       </span>
                     </div>
@@ -1005,6 +1109,8 @@ export default function SeatMap() {
                             ? 'Kaca Penuh'
                             : selectedSeat.window === 'Partial'
                             ? 'Jendela Setengah'
+                            : selectedSeat.window === 'Belum Pasti'
+                            ? 'Belum Bisa Dipastikan'
                             : 'Tertutup Pilar / Dinding'}
                         </span>
                       </div>
@@ -1023,7 +1129,9 @@ export default function SeatMap() {
                   <div className="flex flex-col items-center justify-center py-8 text-slate-400">
                     <Map size={34} className="mb-2.5 opacity-25" />
                     <p className="text-xs text-center max-w-52 leading-relaxed">
-                      Klik salah satu kursi di denah untuk melihat kondisi jendela, sisi kolom, dan arah hadap.
+                      {activeCar.unmapped
+                        ? 'Pilih kereta yang sudah berdenah untuk melihat detail kursi.'
+                        : 'Klik salah satu kursi di denah untuk melihat kondisi jendela, sisi kolom, dan arah hadap.'}
                     </p>
                   </div>
                 )}
@@ -1168,6 +1276,8 @@ export default function SeatMap() {
                   ? 'Jendela Full'
                   : selectedSeat.window === 'Partial'
                   ? 'Jendela Setengah'
+                  : selectedSeat.window === 'Belum Pasti'
+                  ? 'Jendela Belum Pasti'
                   : 'Tanpa Jendela'}{' '}
                 <span className="text-slate-400 font-normal">·</span>{' '}
                 <span className="text-slate-600 font-semibold">

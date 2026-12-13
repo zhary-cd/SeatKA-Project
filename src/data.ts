@@ -28,7 +28,7 @@ export const kategoriKursi: KategoriRangkaian[] = [
       'Jendela terbagi per segmen dengan tirai gulung; baris dekat bordes dan sambungan pilar dinding memiliki pandangan terbatas.',
     deskripsiRailfans: [
       'Kereta Ekonomi PSO (Public Service Obligation) adalah armada bersubsidi dengan interior kursi tegak klasik berkapasitas 106 penumpang.',
-      'Konfigurasi 3-2 (AB–CDE) terpasang permanen saling berhadapan antar baris, sehingga nomor baris menentukan kamu menghadap depan atau belakang sepanjang perjalanan.',
+      'Konfigurasi 3-2 (ABC–DE) terpasang permanen saling berhadapan antar baris, sehingga nomor baris menentukan kamu menghadap depan atau belakang sepanjang perjalanan.',
       'Posisi jendela terbagi per segmen rangka bodi dan unit AC, jadi pengecekan denah sangat membantu untuk menghindari posisi pilar tembok.',
     ],
     tipsKursi:
@@ -256,6 +256,17 @@ export function matchKategoriRangkaian(
 }
 
 export function getAisleSplitIndex(cols: string[], splitAt?: number): number {
+  if (cols.length >= 5) {
+    const joined = cols.join('').toUpperCase();
+    const first = (cols[0] || '').toUpperCase();
+    const last = (cols[cols.length - 1] || '').toUpperCase();
+    if (joined === 'EDCBA' || first === 'E' || last === 'A') {
+      return 2;
+    }
+    if (joined === 'ABCDE') {
+      return 3;
+    }
+  }
   if (
     typeof splitAt === 'number' &&
     Number.isInteger(splitAt) &&
@@ -265,12 +276,7 @@ export function getAisleSplitIndex(cols: string[], splitAt?: number): number {
     return splitAt;
   }
   if (cols.length >= 5) {
-    const first = (cols[0] || '').toUpperCase();
-    const last = (cols[cols.length - 1] || '').toUpperCase();
-    if (first === 'E' || last === 'A') {
-      return 3;
-    }
-    return 2;
+    return 3;
   }
   return Math.ceil(cols.length / 2);
 }
