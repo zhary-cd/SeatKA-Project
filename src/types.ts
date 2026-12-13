@@ -30,6 +30,7 @@ export interface TrainLayout {
   namaKa: string;
   relasi: string;
   stations: string[];
+  balikArahDi?: string;
   tipeRangkaian: string;
   trainset?: TrainsetItem[];
   cars: CarLayout[];

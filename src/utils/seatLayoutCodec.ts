@@ -16,6 +16,7 @@ export interface CompactTrainLayout {
   namaKa: string;
   relasi: string;
   stations: string[];
+  balikArahDi?: string;
   tipeRangkaian: string;
   trainset?: TrainLayout['trainset'];
   cars: CompactCarLayout[];
@@ -120,12 +121,15 @@ export function encodeTrainLayout(layout: TrainLayout): CompactTrainLayout {
     };
   });
 
+  const cleanBalikArah = layout.balikArahDi?.trim() || '';
+
   return {
     v: 2,
     nomorKa: layout.nomorKa,
     namaKa: layout.namaKa,
     relasi: layout.relasi,
     stations: layout.stations,
+    ...(cleanBalikArah ? { balikArahDi: cleanBalikArah } : {}),
     tipeRangkaian: layout.tipeRangkaian,
     ...(layout.trainset && layout.trainset.length > 0 ? { trainset: layout.trainset } : {}),
     cars: compactCars,
@@ -180,11 +184,15 @@ export function decodeTrainLayout(raw: unknown): TrainLayout | null {
       };
     });
 
+    const cleanBalikArah =
+      typeof obj.balikArahDi === 'string' ? obj.balikArahDi.trim() : '';
+
     return {
       nomorKa: String(obj.nomorKa || '').trim(),
       namaKa: String(obj.namaKa || '').trim(),
       relasi: String(obj.relasi || '').trim(),
       stations: Array.isArray(obj.stations) ? obj.stations : [],
+      ...(cleanBalikArah ? { balikArahDi: cleanBalikArah } : {}),
       tipeRangkaian: String(obj.tipeRangkaian || '').trim(),
       trainset: Array.isArray(obj.trainset) ? obj.trainset : [],
       cars,
@@ -227,11 +235,15 @@ export function decodeTrainLayout(raw: unknown): TrainLayout | null {
       };
     });
 
+    const cleanBalikArah =
+      typeof obj.balikArahDi === 'string' ? obj.balikArahDi.trim() : '';
+
     return {
       nomorKa: String(obj.nomorKa || '').trim(),
       namaKa: String(obj.namaKa || '').trim(),
       relasi: String(obj.relasi || '').trim(),
       stations: Array.isArray(obj.stations) ? obj.stations : [],
+      ...(cleanBalikArah ? { balikArahDi: cleanBalikArah } : {}),
       tipeRangkaian: String(obj.tipeRangkaian || '').trim(),
       trainset: Array.isArray(obj.trainset) ? obj.trainset : [],
       cars,

@@ -369,6 +369,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
     namaKa: '',
     relasi: '',
     stations: '',
+    balikArahDi: '',
     tipeRangkaian: '',
   });
 
@@ -442,6 +443,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
       namaKa: layout.namaKa || '',
       relasi: layout.relasi || '',
       stations: (layout.stations || []).join(', '),
+      balikArahDi: layout.balikArahDi || '',
       tipeRangkaian: layout.tipeRangkaian || '',
     });
     const loadedTrainset = layout.trainset || [];
@@ -465,6 +467,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
         namaKa: ka.Nama_KA,
         relasi: `${ka.Kode_Keberangkatan} - ${ka.Kode_Tujuan}`,
         stations: ruteStasiun,
+        balikArahDi: '',
         tipeRangkaian: ka.Tipe_Rangkaian || ka.Tipe_Kursi || '',
       });
       const tipeLower = (ka.Tipe_Rangkaian || ka.Tipe_Kursi || '').toLowerCase();
@@ -515,6 +518,10 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
     const codeRelasi =
       resolveRelasiCodes(rawRelasi, stationMaps.map, stationMaps.rev) || fallbackRelasi;
 
+    const codeBalikArah = layout.balikArahDi
+      ? resolveStationCode(layout.balikArahDi, stationMaps.map, stationMaps.rev)
+      : '';
+
     return {
       ...layout,
       namaKa: masterKA?.Nama_KA || layout.namaKa,
@@ -522,6 +529,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
         masterKA?.Tipe_Rangkaian || masterKA?.Tipe_Kursi || layout.tipeRangkaian || '',
       relasi: codeRelasi,
       stations: codeStations,
+      ...(codeBalikArah ? { balikArahDi: codeBalikArah } : {}),
     };
   };
 
@@ -591,13 +599,14 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
           : '';
 
       setSelectedKA(ka.Nomor_KA);
-      setTrainMeta({
+      setTrainMeta((prev) => ({
         nomorKa: ka.Nomor_KA,
         namaKa: ka.Nama_KA,
         tipeRangkaian: ka.Tipe_Rangkaian || ka.Tipe_Kursi || '',
         relasi: codeRelasi,
         stations: codeStations.join(', '),
-      });
+        balikArahDi: prev.balikArahDi,
+      }));
       showToast(`Info KA ${ka.Nomor_KA} disinkronkan dari Database Kereta (denah kursi tetap aman).`);
     } catch {
       showToast('Gagal menyinkronkan data dari sheet.');
@@ -982,8 +991,12 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
     }
   };
 
-  const fullTrainData: TrainLayout = useMemo(
-    () => ({
+  const fullTrainData: TrainLayout = useMemo(() => {
+    const rawBalik = trainMeta.balikArahDi.trim();
+    const resolvedBalik = rawBalik
+      ? resolveStationCode(rawBalik, stationMaps.map, stationMaps.rev)
+      : '';
+    return {
       nomorKa: trainMeta.nomorKa.trim(),
       namaKa: trainMeta.namaKa.trim(),
       relasi: trainMeta.relasi.trim(),
@@ -991,12 +1004,12 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean),
+      ...(resolvedBalik ? { balikArahDi: resolvedBalik } : {}),
       tipeRangkaian: trainMeta.tipeRangkaian.trim(),
       ...(includeTrainset && trainset.length > 0 ? { trainset } : {}),
       cars,
-    }),
-    [trainMeta, includeTrainset, trainset, cars]
-  );
+    };
+  }, [trainMeta, stationMaps, includeTrainset, trainset, cars]);
 
   const compactJsonMinified = useMemo(
     () => JSON.stringify(encodeTrainLayout(fullTrainData)),
@@ -1223,8 +1236,19 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                 placeholder="mis. GMR, JNG, BKS, BD"
                 value={trainMeta.stations}
                 onChange={(e) => setTrainMeta({ ...trainMeta, stations: e.target.value })}
-                className="w-full border border-slate-200 bg-slate-50 p-2 rounded text-sm font-mono resize-none focus:border-kai outline-none"
+                className="w-full border border-slate-200 bg-slate-50 p-2 rounded mb-2 text-sm font-mono resize-none focus:border-kai outline-none"
                 rows={2}
+              />
+
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                Stasiun Balik Arah <span className="font-normal text-slate-400">(Opsional, Kode Stasiun)</span>
+              </label>
+              <input
+                type="text"
+                placeholder="mis. KYA atau CKP"
+                value={trainMeta.balikArahDi}
+                onChange={(e) => setTrainMeta({ ...trainMeta, balikArahDi: e.target.value })}
+                className="w-full border border-slate-200 bg-slate-50 p-2 rounded text-sm font-mono focus:border-kai outline-none"
               />
             </div>
 

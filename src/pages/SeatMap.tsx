@@ -20,6 +20,10 @@ import {
   ArrowRight,
   AlertCircle,
   Loader2,
+  RotateCw,
+  AtSign,
+  CalendarDays,
+  Camera,
 } from 'lucide-react';
 import {
   fetchDenahByNomor,
@@ -29,6 +33,7 @@ import {
   parseTipeRangkaianList,
   parseNomorKaList,
   formatCarLabel,
+  isAlwaysForwardClass,
   SEATKA_REFRESH_EVENT,
 } from '../sheets';
 import type { SensusData, UpdateLogData } from '../sheets';
@@ -36,14 +41,57 @@ import { formatKelasRingkas, isEksekutifClass, getAisleSplitIndex } from '../dat
 import type { SeatItem, TrainLayout } from '../types';
 import { getFavorites, isTrainFavorite, toggleTrainFavorite } from '../utils/favorites';
 import type { FavoriteTrain } from '../utils/favorites';
+import {
+  SensusDetailModal,
+  parsePhotoEvidenceList,
+} from '../components/SensusDetailModal';
 
-function getSeatSideLabel(seatId: string, cols: string[]): string {
+function getSeatSideLabel(seatId: string, displayCols: string[]): string {
   const col = seatId.replace(/[0-9]/g, '').toUpperCase();
-  if (!col || cols.length === 0) return `Kolom ${col || '-'}`;
-  const idx = cols.indexOf(col);
+  if (!col || displayCols.length === 0) return `Kolom ${col || '-'}`;
+  const idx = displayCols.indexOf(col);
   if (idx === 0) return `Kolom ${col} · Sisi Kiri (Jendela)`;
-  if (idx === cols.length - 1) return `Kolom ${col} · Sisi Kanan (Jendela)`;
+  if (idx === displayCols.length - 1) return `Kolom ${col} · Sisi Kanan (Jendela)`;
   return `Kolom ${col} · Dekat Lorong`;
+}
+
+function isCarRevolving(carName: string, tipeRangkaian?: string): boolean {
+  const carLow = carName.toLowerCase();
+  if (/\b(luxury|panoramic|compartment|priority|suite)\b/.test(carLow)) {
+    return true;
+  }
+
+  const kelasList = parseTipeRangkaianList(tipeRangkaian);
+
+  if (/\b(eks|ekse|eksekutif|k1)\b/.test(carLow)) {
+    const matchedEks = kelasList.find((k) =>
+      /\b(eks|ekse|eksekutif|k1)\b/i.test(k)
+    );
+    return isAlwaysForwardClass(matchedEks || carName);
+  }
+
+  if (/\b(eko|ekonomi|k3|pso|premium)\b/.test(carLow)) {
+    const matchedEko = kelasList.find((k) =>
+      /\b(eko|ekonomi|k3|pso|premium)\b/i.test(k)
+    );
+    return isAlwaysForwardClass(matchedEko || carName);
+  }
+
+  if (kelasList.length === 1) {
+    return isAlwaysForwardClass(kelasList[0]);
+  }
+  return false;
+}
+
+function getEffectiveFacing(
+  facing: SeatItem['facing'],
+  isReversedOrientation: boolean,
+  revolving: boolean
+): SeatItem['facing'] {
+  if (facing === 'Belum Pasti') return 'Belum Pasti';
+  if (!isReversedOrientation) return facing;
+  if (revolving) return 'Depan';
+  return facing === 'Depan' ? 'Belakang' : 'Depan';
 }
 
 function doesSensusMatchCar(
@@ -74,7 +122,9 @@ export default function SeatMap() {
   const [trainData, setTrainData] = useState<TrainLayout | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeCarIndex, setActiveCarIndex] = useState(0);
+  const [isReversedOrientation, setIsReversedOrientation] = useState(false);
   const [selectedSeat, setSelectedSeat] = useState<SeatItem | null>(null);
+  const [selectedSensusReport, setSelectedSensusReport] = useState<SensusData | null>(null);
   const [unmappedNoticeCar, setUnmappedNoticeCar] = useState<string | null>(null);
   const [favorites, setFavorites] = useState<FavoriteTrain[]>(() => getFavorites());
 
@@ -88,7 +138,9 @@ export default function SeatMap() {
       setLoading(true);
       if (!force) {
         setActiveCarIndex(0);
+        setIsReversedOrientation(false);
         setSelectedSeat(null);
+        setSelectedSensusReport(null);
         setUnmappedNoticeCar(null);
       }
 
@@ -183,24 +235,37 @@ export default function SeatMap() {
 
   if (!trainData) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 px-4 text-center">
-        <h1 className="text-2xl font-bold text-slate-900 mb-2">Denah Belum Tersedia</h1>
-        <p className="text-slate-500 mb-6 max-w-md text-sm leading-relaxed">
-          Belum ada data sensus dan pemetaan denah untuk KA {nomorKa}. Kalau kamu baru naik kereta ini, bantu kami memetakannya lewat menu Sensus.
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          <Link
-            to="/sensus"
-            className="inline-flex items-center gap-2 bg-kai text-white font-bold px-5 py-2.5 rounded-lg hover:bg-[#d97318] transition-colors text-sm shadow-sm"
-          >
-            Kirim Sensus <ArrowRight size={15} />
-          </Link>
-          <Link
-            to="/search"
-            className="text-slate-700 font-bold bg-white border border-slate-200 px-5 py-2.5 rounded-lg hover:bg-slate-100 transition-colors text-sm shadow-sm"
-          >
-            Kembali ke Pencarian
-          </Link>
+      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 px-4 py-20 text-center">
+        <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 max-w-md w-full shadow-sm">
+          <div className="w-12 h-12 rounded-2xl bg-orange-50 border border-orange-200 text-kai flex items-center justify-center mx-auto mb-4">
+            <Map size={22} />
+          </div>
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 mb-2">
+            Denah Belum Tersedia
+          </h1>
+          <p className="text-slate-500 mb-4 text-sm leading-relaxed">
+            Belum ada data sensus dan pemetaan denah untuk KA {nomorKa}. Kalau kamu baru atau akan naik kereta ini, bantu kami memetakannya lewat menu Sensus.
+          </p>
+          <div className="bg-slate-50 border border-slate-200/80 rounded-xl px-4 py-3 mb-6 flex items-start gap-2.5 text-left">
+            <Clock size={15} className="text-slate-400 shrink-0 mt-0.5" />
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Silakan kembali lagi di lain waktu dan nantikan informasi pembaruan denah berikutnya.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <Link
+              to="/sensus"
+              className="inline-flex items-center gap-2 bg-kai text-white font-bold px-5 py-2.5 rounded-lg hover:bg-[#d97318] transition-colors text-sm shadow-sm"
+            >
+              Kirim Sensus <ArrowRight size={15} />
+            </Link>
+            <Link
+              to="/search"
+              className="text-slate-700 font-bold bg-white border border-slate-200 px-5 py-2.5 rounded-lg hover:bg-slate-100 transition-colors text-sm shadow-sm"
+            >
+              Kembali ke Pencarian
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -210,6 +275,32 @@ export default function SeatMap() {
   const hasTrainset = trainsetList.length > 0;
   const kelasList = parseTipeRangkaianList(trainData.tipeRangkaian);
   const isFavorited = isTrainFavorite(favorites, trainData.nomorKa);
+
+  const relasiParts = trainData.relasi
+    ? trainData.relasi
+        .split(/\s*[-–→]\s*/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+  const firstStation = trainData.stations[0] || relasiParts[0] || '';
+  const lastStation =
+    trainData.stations[trainData.stations.length - 1] ||
+    relasiParts[relasiParts.length - 1] ||
+    '';
+  const balikArahStation = (trainData.balikArahDi || '').trim();
+  const normalTargetStation = balikArahStation || lastStation;
+  const reversedTargetStation = balikArahStation
+    ? lastStation || balikArahStation
+    : firstStation && firstStation !== lastStation
+    ? firstStation
+    : '';
+  const activeTargetStation = isReversedOrientation
+    ? reversedTargetStation
+    : normalTargetStation;
+
+  const activeCarRevolving = activeCar
+    ? isCarRevolving(activeCar.name, trainData.tipeRangkaian)
+    : false;
 
   const getSeatStyle = (seat: SeatItem, isSelected: boolean) => {
     const borderColor = isSelected ? 'border-slate-900' : '';
@@ -223,10 +314,15 @@ export default function SeatMap() {
   };
 
   const renderFacingIcon = (facing: SeatItem['facing']) => {
-    if (facing === 'Depan') {
+    const effective = getEffectiveFacing(
+      facing,
+      isReversedOrientation,
+      activeCarRevolving
+    );
+    if (effective === 'Depan') {
       return <ArrowUp size={9} className="opacity-65 absolute top-0.5 text-slate-700" />;
     }
-    if (facing === 'Belakang') {
+    if (effective === 'Belakang') {
       return <ArrowDown size={9} className="opacity-75 absolute bottom-0.5 text-red-500" />;
     }
     return <HelpCircle size={9} className="opacity-85 absolute top-0.5 text-amber-500" />;
@@ -352,23 +448,44 @@ export default function SeatMap() {
     });
   };
 
-  const splitIdx = getAisleSplitIndex(activeCarCols, activeCar?.splitAt);
-  const leftCols = activeCarCols.slice(0, splitIdx);
-  const rightCols = activeCarCols.slice(splitIdx);
+  const baseSplitIdx = getAisleSplitIndex(activeCarCols, activeCar?.splitAt);
+  const displayCols = isReversedOrientation
+    ? [...activeCarCols].reverse()
+    : activeCarCols;
+  const displaySplitIdx = isReversedOrientation
+    ? activeCarCols.length - baseSplitIdx
+    : baseSplitIdx;
+  const leftCols = displayCols.slice(0, displaySplitIdx);
+  const rightCols = displayCols.slice(displaySplitIdx);
+
+  const baseRowNums = activeCar
+    ? Array.from({ length: activeCar.rows }, (_, i) =>
+        activeCar.reverse ? activeCar.rows - i : i + 1
+      )
+    : [];
+  const displayRowNums = isReversedOrientation
+    ? [...baseRowNums].reverse()
+    : baseRowNums;
+
   const seatBtnSize =
-    activeCarCols.length >= 5
+    displayCols.length >= 5
       ? 'w-8.5 h-9 md:w-10 md:h-10'
       : 'w-10 h-10 md:w-11 md:h-11';
 
   const getFacingBadgeInfo = (facing: SeatItem['facing']) => {
-    if (facing === 'Depan') {
+    const effective = getEffectiveFacing(
+      facing,
+      isReversedOrientation,
+      activeCarRevolving
+    );
+    if (effective === 'Depan') {
       return {
         label: 'Searah Laju (Depan)',
         short: 'Hadap Depan',
         icon: <ArrowUp size={15} className="text-slate-800 shrink-0" />,
       };
     }
-    if (facing === 'Belakang') {
+    if (effective === 'Belakang') {
       return {
         label: 'Berlawanan Laju (Belakang)',
         short: 'Hadap Belakang',
@@ -466,28 +583,38 @@ export default function SeatMap() {
               <div className="flex overflow-x-auto pb-1 no-scrollbar items-start pt-1">
                 {trainData.stations.map((station, idx) => {
                   const isEdge = idx === 0 || idx === trainData.stations.length - 1;
+                  const isTurnaround =
+                    Boolean(balikArahStation) &&
+                    station.trim().toLowerCase() === balikArahStation.toLowerCase();
                   return (
-                    <div key={idx} className="flex items-center shrink-0">
+                    <div key={idx} className="flex items-start shrink-0">
                       <div className="flex flex-col items-center min-w-19.5 px-1">
                         <div
                           className={`w-3 h-3 rounded-full border-2 border-white ring-1 z-10 ${
-                            isEdge
+                            isTurnaround
+                              ? 'bg-amber-500 ring-amber-500'
+                              : isEdge
                               ? 'bg-kai ring-kai'
                               : 'bg-slate-700 ring-slate-700'
                           }`}
                         ></div>
                         <span
                           className={`text-[11px] mt-1.5 text-center leading-tight ${
-                            isEdge
+                            isEdge || isTurnaround
                               ? 'font-extrabold text-slate-900'
                               : 'font-semibold text-slate-600'
                           }`}
                         >
                           {station}
                         </span>
+                        {isTurnaround && (
+                          <span className="text-[9px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded mt-1 whitespace-nowrap">
+                            Balik Arah
+                          </span>
+                        )}
                       </div>
                       {idx !== trainData.stations.length - 1 && (
-                        <div className="w-8 md:w-12 h-0.5 border-t-2 border-dashed border-slate-300 -mt-4.5"></div>
+                        <div className="w-8 md:w-12 h-0.5 border-t-2 border-dashed border-slate-300 mt-1.5"></div>
                       )}
                     </div>
                   );
@@ -537,7 +664,7 @@ export default function SeatMap() {
                       Belum ada sensus terkait {unmappedNoticeCar}
                     </p>
                     <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
-                      Kereta ini termasuk dalam rangkaian KA {trainData.nomorKa}, namun posisi jendela dan kursinya belum dipetakan.
+                      Kereta ini termasuk dalam rangkaian KA {trainData.nomorKa}, namun posisi jendela dan kursinya belum dipetakan. Silakan kembali lagi di lain waktu untuk pembaruan denah berikutnya.
                     </p>
                   </div>
                 </div>
@@ -565,11 +692,11 @@ export default function SeatMap() {
         {/* WORKSPACE UTAMA: DENAH KURSI + DETAIL & RIWAYAT */}
         {!activeCar ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
-            <p className="text-slate-700 font-bold text-sm mb-1">
+            <p className="text-slate-700 font-bold text-sm mb-1.5">
               Belum ada sensus denah kereta untuk KA ini
             </p>
-            <p className="text-slate-500 text-xs mb-4">
-              Yuk bantu laporkan kondisi kursi dan jendela saat kamu naik KA {trainData.nomorKa}.
+            <p className="text-slate-500 text-xs max-w-md mx-auto leading-relaxed mb-4">
+              Yuk bantu laporkan kondisi kursi dan jendela saat kamu naik KA {trainData.nomorKa}. Jika belum ada, silakan kembali lagi di lain waktu dan nantikan pembaruan denah berikutnya.
             </p>
             <Link
               to="/sensus"
@@ -653,35 +780,73 @@ export default function SeatMap() {
               )}
 
               {/* Legenda Ringkas */}
-              <div className="px-4 py-3 border-b border-slate-100 bg-white flex flex-wrap justify-center gap-x-4 gap-y-2 text-[11px] font-semibold text-slate-600">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3.5 h-3.5 rounded-xs bg-white border-2 border-kai inline-block"></span>
+              <div className="px-3 py-2.5 border-b border-slate-100 bg-white flex flex-wrap justify-center gap-x-3 gap-y-1.5 text-[10px] sm:text-[11px] font-semibold text-slate-600">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-3 h-3 rounded-xs bg-white border-2 border-kai inline-block"></span>
                   Jendela Full
                 </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3.5 h-3.5 rounded-xs bg-orange-50/40 border-2 border-orange-300 border-dashed inline-block"></span>
-                  Jendela Setengah
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-3 h-3 rounded-xs bg-orange-50/40 border-2 border-orange-300 border-dashed inline-block"></span>
+                  Setengah
                 </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3.5 h-3.5 rounded-xs bg-slate-100 border-2 border-slate-300 inline-block"></span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-3 h-3 rounded-xs bg-slate-100 border-2 border-slate-300 inline-block"></span>
                   Tanpa Jendela
                 </span>
-                <span className="inline-flex items-center gap-1 text-slate-500">
-                  <ArrowUp size={12} className="text-slate-700" /> Searah Laju
+                <span className="inline-flex items-center gap-0.5 text-slate-500">
+                  <ArrowUp size={11} className="text-slate-700" /> Searah
                 </span>
-                <span className="inline-flex items-center gap-1 text-slate-500">
-                  <ArrowDown size={12} className="text-red-500" /> Belakang
+                <span className="inline-flex items-center gap-0.5 text-slate-500">
+                  <ArrowDown size={11} className="text-red-500" /> Belakang
                 </span>
-                <span className="inline-flex items-center gap-1 text-slate-500">
-                  <HelpCircle size={12} className="text-amber-500" /> Belum Pasti
+                <span className="inline-flex items-center gap-0.5 text-slate-500">
+                  <HelpCircle size={11} className="text-amber-500" /> Belum Pasti
                 </span>
               </div>
 
               {/* Kanvas Denah Kursi */}
-              <div className="p-4 md:p-7 flex justify-center bg-slate-50/70">
+              <div className="p-3 md:p-6 flex justify-center bg-slate-50/70">
                 <div className="relative bg-white border border-slate-300 rounded-xl shadow-sm w-full max-w-107.5 flex flex-col overflow-hidden">
-                  <div className="bg-slate-900 text-white text-[10px] font-bold text-center py-2 uppercase tracking-widest flex items-center justify-center gap-2">
-                    <ArrowUp size={12} /> Arah Laju Kereta <ArrowUp size={12} />
+                  <div className="bg-slate-900 text-white px-3 py-2 flex items-center justify-center gap-2 text-center">
+                    <ArrowUp size={12} className="shrink-0 text-kai" />
+                    <span className="text-[10px] font-bold uppercase tracking-wider leading-snug">
+                      Arah Laju
+                      {activeTargetStation
+                        ? ` · Menuju ${activeTargetStation}`
+                        : ''}
+                    </span>
+                    <ArrowUp size={12} className="shrink-0 text-kai" />
+                  </div>
+
+                  <div className="bg-slate-100 border-b border-slate-200 p-1 grid grid-cols-2 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setIsReversedOrientation(false)}
+                      className={`px-2 py-1.5 rounded-lg text-[11px] font-bold text-center transition-colors cursor-pointer truncate ${
+                        !isReversedOrientation
+                          ? 'bg-white text-slate-900 shadow-xs border border-slate-200/80'
+                          : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      {balikArahStation ? `Sebelum ${balikArahStation}` : 'Posisi Normal'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsReversedOrientation(true)}
+                      className={`px-2 py-1.5 rounded-lg text-[11px] font-bold text-center transition-colors cursor-pointer inline-flex items-center justify-center gap-1 truncate ${
+                        isReversedOrientation
+                          ? 'bg-white text-slate-900 shadow-xs border border-slate-200/80'
+                          : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      <RotateCw
+                        size={11}
+                        className={isReversedOrientation ? 'text-kai shrink-0' : 'shrink-0'}
+                      />
+                      <span className="truncate">
+                        {balikArahStation ? `Setelah ${balikArahStation}` : 'Balik 180°'}
+                      </span>
+                    </button>
                   </div>
 
                   <div className="flex flex-1">
@@ -701,7 +866,7 @@ export default function SeatMap() {
                             <div
                               key={col}
                               className={`${
-                                activeCarCols.length >= 5
+                                displayCols.length >= 5
                                   ? 'w-8.5 md:w-10'
                                   : 'w-10 md:w-11'
                               } text-center text-[10px] font-mono font-extrabold text-slate-400`}
@@ -718,7 +883,7 @@ export default function SeatMap() {
                             <div
                               key={col}
                               className={`${
-                                activeCarCols.length >= 5
+                                displayCols.length >= 5
                                   ? 'w-8.5 md:w-10'
                                   : 'w-10 md:w-11'
                               } text-center text-[10px] font-mono font-extrabold text-slate-400`}
@@ -729,11 +894,7 @@ export default function SeatMap() {
                         </div>
                       </div>
 
-                      {Array.from({ length: activeCar.rows }).map((_, rowIndex) => {
-                        const rowNum = activeCar.reverse
-                          ? activeCar.rows - rowIndex
-                          : rowIndex + 1;
-
+                      {displayRowNums.map((rowNum) => {
                         const renderSeat = (col: string) => {
                           const seat = activeCar.items[`${rowNum}${col}`];
                           if (!seat) return <div key={col} className={seatBtnSize}></div>;
@@ -832,7 +993,7 @@ export default function SeatMap() {
                           Posisi Sisi
                         </span>
                         <span className="text-xs font-bold text-slate-800 text-right">
-                          {getSeatSideLabel(selectedSeat.id, activeCarCols)}
+                          {getSeatSideLabel(selectedSeat.id, displayCols)}
                         </span>
                       </div>
                       <div className="py-2.5 flex items-center justify-between gap-3">
@@ -886,40 +1047,67 @@ export default function SeatMap() {
                     Belum ada laporan kursi yang disetujui untuk KA ini.
                   </p>
                 ) : (
-                  <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto pr-1">
+                  <div className="space-y-2 max-h-88 overflow-y-auto pr-0.5">
                     {sensusHistory.map((s, i) => {
                       const handle = (s.Username_Instagram || '').replace(/^@+/, '');
+                      const photosCount = parsePhotoEvidenceList(s.Dokumentasi || '').length;
                       return (
-                        <div key={`s-${i}`} className="py-2.5 first:pt-0 last:pb-0 text-xs">
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="font-bold text-slate-900">
-                              Kursi {s.Nomor_Kursi}
-                              {s.Huruf_Kursi} · {formatCarLabel(s.Gerbong)}
-                            </span>
-                            <span className="text-[11px] font-semibold text-slate-500 shrink-0">
-                              @{handle || 'anonim'}
-                            </span>
+                        <button
+                          key={`s-${i}`}
+                          type="button"
+                          onClick={() => setSelectedSensusReport(s)}
+                          className="w-full text-left bg-slate-50/70 hover:bg-white border border-slate-200 hover:border-slate-300 rounded-xl px-3.5 py-2.5 hover:shadow-sm transition-all relative overflow-hidden group cursor-pointer"
+                        >
+                          <div className="absolute left-0 top-0 bottom-0 w-1 bg-emerald-500"></div>
+                          <div className="pl-1.5 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0 flex items-center gap-1 text-[11px]">
+                                <span className="inline-flex items-center gap-0.5 font-bold text-slate-800 truncate">
+                                  <AtSign size={11} className="text-pink-500 shrink-0" />
+                                  <span className="truncate">{handle || 'anonim'}</span>
+                                </span>
+                                {s.Timestamp && (
+                                  <>
+                                    <span className="text-slate-300 shrink-0" aria-hidden="true">·</span>
+                                    <span className="text-[10px] text-slate-400 truncate">
+                                      {s.Timestamp}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 inline-flex items-center gap-1 shrink-0">
+                                <CheckCircle2 size={11} /> Disetujui
+                              </span>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-slate-900 truncate">
+                                  Kursi {s.Nomor_Kursi}
+                                  {s.Huruf_Kursi} · {formatCarLabel(s.Gerbong)}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 mt-0.5">
+                                  {s.Tanggal_Perjalanan && (
+                                    <span className="inline-flex items-center gap-1">
+                                      <CalendarDays size={11} className="text-slate-400" />
+                                      Naik {s.Tanggal_Perjalanan}
+                                    </span>
+                                  )}
+                                  {photosCount > 0 && (
+                                    <span className="inline-flex items-center gap-1 text-kai font-semibold">
+                                      <Camera size={11} />
+                                      {photosCount} Foto
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <ChevronRight
+                                size={15}
+                                className="text-slate-300 group-hover:text-slate-600 transition-colors shrink-0"
+                              />
+                            </div>
                           </div>
-                          {s.Nomor_Seri?.trim() && s.Nomor_Seri.trim() !== '-' && (
-                            <p className="text-[11px] font-mono font-semibold text-slate-600 mt-0.5">
-                              Seri: {s.Nomor_Seri.trim()}
-                            </p>
-                          )}
-                          <p className="text-slate-600 mt-0.5">
-                            {s.Keadaan_Jendela || '-'} · {s.Arah_Hadap || '-'}
-                            {s.Sisi_AD ? ` · ${s.Sisi_AD}` : ''}
-                          </p>
-                          {s.Tanggal_Perjalanan && (
-                            <p className="text-[10px] text-slate-400 mt-0.5">
-                              Naik {s.Tanggal_Perjalanan}
-                            </p>
-                          )}
-                          {s.Catatan && (
-                            <p className="text-[11px] text-slate-500 italic mt-1">
-                              &quot;{s.Catatan}&quot;
-                            </p>
-                          )}
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
@@ -983,7 +1171,7 @@ export default function SeatMap() {
                   : 'Tanpa Jendela'}{' '}
                 <span className="text-slate-400 font-normal">·</span>{' '}
                 <span className="text-slate-600 font-semibold">
-                  {getSeatSideLabel(selectedSeat.id, activeCarCols)}
+                  {getSeatSideLabel(selectedSeat.id, displayCols)}
                 </span>
               </div>
               <div className="text-[11px] text-slate-500 flex items-center gap-1 font-medium mt-0.5">
@@ -1002,6 +1190,13 @@ export default function SeatMap() {
           </button>
         </div>
       )}
+
+      {/* POPUP DETAIL RIWAYAT SENSUS + FOTO DOKUMENTASI */}
+      <SensusDetailModal
+        report={selectedSensusReport}
+        onClose={() => setSelectedSensusReport(null)}
+        showSeatMapLink={false}
+      />
     </div>
   );
 }

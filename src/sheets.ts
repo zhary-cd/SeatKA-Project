@@ -799,12 +799,19 @@ export const fetchDenahByNomor = async (
 
   const masterTipe = matchingKA?.Tipe_Rangkaian || matchingKA?.Tipe_Kursi || '';
   const denahTipe = parseTipeRangkaianList(denahRaw.tipeRangkaian).join(', ');
+  const rawBalikArah = String(denahRaw.balikArahDi || '').trim();
+  const finalBalikArah = rawBalikArah
+    ? preserveCodes
+      ? resolveStationCode(rawBalikArah, stationMap, reverseStationMap)
+      : resolveStationName(rawBalikArah, stationMap)
+    : '';
 
   return {
     ...denahRaw,
     namaKa: matchingKA?.Nama_KA || denahRaw.namaKa,
     relasi: finalRelasi,
     stations: finalStations,
+    ...(finalBalikArah ? { balikArahDi: finalBalikArah } : {}),
     tipeRangkaian: masterTipe || denahTipe,
   };
 };
