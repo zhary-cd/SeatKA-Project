@@ -1,14 +1,25 @@
-import type { CarLayout, FacingStatus, SeatItem, TrainLayout, WindowStatus } from '../types';
+import type {
+  CarCensusStatus,
+  CarLayout,
+  FacingStatus,
+  SeatItem,
+  TrainLayout,
+  WindowStatus,
+} from '../types';
+import { normalizeIsoDate } from './carStatus';
 
 export interface CompactCarLayout {
   id: string;
   name: string;
   unmapped?: boolean;
+  status?: CarCensusStatus;
+  verifiedAt?: string;
   nomorSeri?: string;
   cols: string;
   splitAt?: number;
   reverse?: boolean;
   grid: string[];
+  censused?: string[];
 }
 
 export interface CompactTrainLayout {
@@ -81,6 +92,12 @@ export function normalizeWindow(value: unknown): WindowStatus {
   return 'Full';
 }
 
+function normalizeCarStatus(value: unknown): CarCensusStatus | undefined {
+  if (value === 'estimated') return 'estimated';
+  if (value === 'verified') return 'verified';
+  return undefined;
+}
+
 export function encodeTrainLayout(layout: TrainLayout): CompactTrainLayout {
   const compactCars: CompactCarLayout[] = (layout.cars || []).map((car) => {
     const cleanSeri = car.nomorSeri?.trim() || '';
@@ -101,18 +118,23 @@ export function encodeTrainLayout(layout: TrainLayout): CompactTrainLayout {
     const rowCount = car.rows || 0;
     const isReverse = Boolean(car.reverse);
     const grid: string[] = [];
+    const censusedIds: string[] = [];
 
     for (let visualIdx = 0; visualIdx < rowCount; visualIdx++) {
       const rowNum = isReverse ? rowCount - visualIdx : visualIdx + 1;
       let rowCode = '';
       for (const col of colsArr) {
-        const seat = car.items?.[`${rowNum}${col}`];
+        const seatId = `${rowNum}${col}`;
+        const seat = car.items?.[seatId];
         if (!seat) {
           rowCode += '--';
         } else {
           const w = WINDOW_ENCODE[normalizeWindow(seat.window)] || 'F';
           const f = FACING_ENCODE[normalizeFacing(seat.facing)] || 'D';
           rowCode += `${w}${f}`;
+          if (seat.censused) {
+            censusedIds.push(seatId);
+          }
         }
       }
       grid.push(rowCode);
@@ -136,14 +158,21 @@ export function encodeTrainLayout(layout: TrainLayout): CompactTrainLayout {
       car.splitAt < colsArr.length &&
       car.splitAt !== defaultSplit;
 
+    const cleanStatus = normalizeCarStatus(car.status);
+    const cleanVerifiedAt =
+      cleanStatus !== 'estimated' ? normalizeIsoDate(car.verifiedAt) : null;
+
     return {
       id: car.id,
       name: car.name,
+      ...(cleanStatus ? { status: cleanStatus } : {}),
+      ...(cleanVerifiedAt ? { verifiedAt: cleanVerifiedAt } : {}),
       ...(cleanSeri ? { nomorSeri: cleanSeri } : {}),
       cols: colsStr,
       ...(hasCustomSplit ? { splitAt: car.splitAt } : {}),
       ...(isReverse ? { reverse: true } : {}),
       grid,
+      ...(censusedIds.length > 0 ? { censused: censusedIds } : {}),
     };
   });
 
@@ -188,6 +217,11 @@ export function decodeTrainLayout(raw: unknown): TrainLayout | null {
       const rowCount = grid.length;
       const isReverse = Boolean(car.reverse);
       const items: Record<string, SeatItem> = {};
+      const censusedSet = new Set(
+        Array.isArray(car.censused)
+          ? car.censused.map((id) => String(id).trim().toUpperCase())
+          : []
+      );
 
       grid.forEach((rowStr, visualIdx) => {
         const rowNum = isReverse ? rowCount - visualIdx : visualIdx + 1;
@@ -195,10 +229,12 @@ export function decodeTrainLayout(raw: unknown): TrainLayout | null {
           const pair = String(rowStr || '').slice(colIdx * 2, colIdx * 2 + 2);
           if (!pair || pair === '--' || pair.length < 2) return;
           const id = `${rowNum}${col}`;
+          const isCensused = censusedSet.has(id.toUpperCase());
           items[id] = {
             id,
             window: WINDOW_DECODE[pair[0]] || 'Full',
             facing: FACING_DECODE[pair[1]] || 'Depan',
+            ...(isCensused ? { censused: true } : {}),
           };
         });
       });
@@ -214,9 +250,15 @@ export function decodeTrainLayout(raw: unknown): TrainLayout | null {
           ? car.splitAt
           : undefined;
 
+      const cleanStatus = normalizeCarStatus(car.status);
+      const cleanVerifiedAt =
+        cleanStatus !== 'estimated' ? normalizeIsoDate(car.verifiedAt) : null;
+
       return {
         id: car.id,
         name: car.name,
+        ...(cleanStatus ? { status: cleanStatus } : {}),
+        ...(cleanVerifiedAt ? { verifiedAt: cleanVerifiedAt } : {}),
         ...(cleanSeri ? { nomorSeri: cleanSeri } : {}),
         rows: rowCount,
         cols: colsArr,
@@ -266,6 +308,7 @@ export function decodeTrainLayout(raw: unknown): TrainLayout | null {
             id: val.id || key,
             window: normalizeWindow(val.window),
             facing: normalizeFacing(val.facing),
+            ...(val.censused ? { censused: true } : {}),
           };
         });
       }
@@ -281,9 +324,15 @@ export function decodeTrainLayout(raw: unknown): TrainLayout | null {
           ? car.splitAt
           : undefined;
 
+      const cleanStatus = normalizeCarStatus(car.status);
+      const cleanVerifiedAt =
+        cleanStatus !== 'estimated' ? normalizeIsoDate(car.verifiedAt) : null;
+
       return {
         id: car.id,
         name: car.name,
+        ...(cleanStatus ? { status: cleanStatus } : {}),
+        ...(cleanVerifiedAt ? { verifiedAt: cleanVerifiedAt } : {}),
         ...(cleanSeri ? { nomorSeri: cleanSeri } : {}),
         rows: Number(car.rows) || 0,
         cols: legacyCols,

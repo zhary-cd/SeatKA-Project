@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import {
   Database, CheckCircle2, ExternalLink, Loader2, Train, MessageSquare,
   LayoutGrid, AtSign, ArrowUp, Trophy, FileSpreadsheet, BellRing, CalendarDays,
-  ChevronRight, Send, ShieldCheck, ArrowUpRight, BarChart3, PanelTop, MessageSquarePlus
+  ChevronRight, Send, ShieldCheck, ArrowUpRight, BarChart3, PanelTop, MessageSquarePlus, HelpCircle
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
@@ -25,6 +25,7 @@ import {
   SensusDetailModal,
   getSensusStatusUI,
 } from '../components/SensusDetailModal';
+import { SensusHowItWorksModal } from '../components/SensusHowItWorksModal';
 
 // =========================================================================
 // GANTI LINK SALURAN WHATSAPP DI SINI (atau atur VITE_WA_CHANNEL_URL)
@@ -46,6 +47,7 @@ export default function Sensus() {
 
   const [showScrollButton, setShowScrollButton] = useState(false);
   const [selectedReport, setSelectedReport] = useState<SensusData | null>(null);
+  const [showHowItWorks, setShowHowItWorks] = useState(false);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -174,19 +176,32 @@ export default function Sensus() {
     <div className="w-full bg-slate-50 min-h-screen">
       
       {/* HERO SECTION */}
-      <div className="bg-slate-900 pt-20 md:pt-28 pb-24 px-6 relative overflow-hidden">
+      <div className="bg-slate-900 pt-7 pb-14 md:pt-24 md:pb-16 px-4 md:px-6 relative overflow-hidden">
         <div className="absolute inset-0 opacity-[0.03]" style={{ backgroundImage: 'linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)', backgroundSize: '40px 40px' }}></div>
-        <div className="relative z-10 max-w-5xl mx-auto text-center">
-          <h1 className="text-3xl md:text-5xl font-bold text-white mb-2 tracking-tight">Pusat Sensus</h1>
-          <p className="text-slate-400 text-sm md:text-base">Pantau keakuratan data kursi dari kontributor di lapangan.</p>
+        <div className="relative z-10 max-w-5xl mx-auto">
+          <div className="flex items-start sm:items-center justify-between gap-3">
+            <div className="min-w-0 text-left">
+              <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight">Pusat Sensus</h1>
+              <p className="text-slate-400 text-xs sm:text-sm mt-1">Pantau keakuratan data kursi dari kontributor di lapangan.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowHowItWorks(true)}
+              className="inline-flex items-center gap-1.5 text-slate-300 text-[11px] sm:text-xs font-medium border border-slate-700 bg-slate-800/40 px-3 py-1.5 rounded-md hover:bg-slate-800 hover:text-white hover:border-slate-600 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kai"
+              aria-label="Cara kerja sensus"
+            >
+              <HelpCircle size={14} className="text-kai shrink-0" />
+              <span>Cara Kerja<span className="hidden sm:inline"> Sensus</span></span>
+            </button>
+          </div>
         </div>
       </div>
 
       {/* KONTEN UTAMA */}
-      <div className="max-w-5xl mx-auto px-4 md:px-6 -mt-12 relative z-20 pb-24">
+      <div className="max-w-5xl mx-auto px-4 md:px-6 -mt-8 relative z-20 pb-24">
         
         {/* TABS NAVIGATION */}
-        <div className="flex justify-center mb-8">
+        <div className="flex justify-center mb-7">
           <div className="grid grid-cols-4 gap-1 w-full md:w-auto md:inline-flex bg-white border border-slate-200 rounded-2xl md:rounded-full p-1 md:p-1.5 shadow-sm">
             <button onClick={() => setActiveTab('forum')} className={`px-1.5 py-2 md:px-5 md:py-2.5 text-[11px] md:text-sm font-bold rounded-xl md:rounded-full transition-all flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 leading-tight ${activeTab === 'forum' ? 'bg-slate-900 text-white shadow-md' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}>
               <MessageSquare size={16} /> <span>Forum</span>
@@ -752,6 +767,17 @@ export default function Sensus() {
       <SensusDetailModal
         report={selectedReport}
         onClose={() => setSelectedReport(null)}
+      />
+
+      {/* POPUP CARA KERJA SENSUS */}
+      <SensusHowItWorksModal
+        open={showHowItWorks}
+        onClose={() => setShowHowItWorks(false)}
+        showContributeShortcut={activeTab !== 'pusat'}
+        onGoContribute={() => {
+          setActiveTab('pusat');
+          setShowHowItWorks(false);
+        }}
       />
 
     </div>

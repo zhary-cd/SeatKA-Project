@@ -207,7 +207,7 @@ export default function Search() {
 
   return (
     <div className="w-full bg-slate-50 min-h-screen relative">
-      <div className="bg-slate-900 pt-20 md:pt-28 pb-24 px-6 relative overflow-hidden">
+      <div className="bg-slate-900 pt-7 pb-14 md:pt-24 md:pb-16 px-4 md:px-6 relative overflow-hidden">
         <div
           className="absolute inset-0 opacity-[0.03]"
           style={{
@@ -216,15 +216,15 @@ export default function Search() {
             backgroundSize: '40px 40px',
           }}
         ></div>
-        <div className="relative z-10 max-w-4xl mx-auto text-center">
-          <h1 className="text-3xl md:text-4xl font-bold text-white mb-2 tracking-tight">Pencarian Kereta</h1>
-          <p className="text-slate-400 text-sm md:text-base">
+        <div className="relative z-10 max-w-4xl mx-auto text-left">
+          <h1 className="text-2xl md:text-3xl font-bold text-white mb-1 tracking-tight">Pencarian Kereta</h1>
+          <p className="text-slate-400 text-xs sm:text-sm max-w-xl">
             Cari berdasarkan rute stasiun atau langsung ketik nama &amp; nomor kereta.
           </p>
         </div>
       </div>
 
-      <div className="max-w-4xl mx-auto px-4 md:px-6 -mt-12 relative z-20 pb-12">
+      <div className="max-w-4xl mx-auto px-4 md:px-6 -mt-8 relative z-20 pb-12">
         <div className="bg-white border border-slate-200 rounded-xl p-5 md:p-6 shadow-sm mb-8 relative">
           {/* Switch Mode Pencarian */}
           <div className="grid grid-cols-2 bg-slate-100 p-1 rounded-lg mb-5">

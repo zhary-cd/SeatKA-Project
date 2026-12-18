@@ -271,12 +271,16 @@ export default function DetailKategori() {
                   <h2 className="text-sm font-bold text-slate-900">
                     Dokumentasi Interior
                   </h2>
-                  <p className="text-xs text-slate-600 mt-0.5">
+                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
                     Foto sampul kelas ini didokumentasikan oleh{' '}
                     <span className="font-bold text-slate-900">
                       {kategori.photoCredit || 'Kontributor SeatKA'}
                     </span>
-                    . Punya foto interior resolusi lebih tajam dan rapi? Kamu bisa ikut menyumbangkannya.
+                    . Punya foto interior yang lebih tajam, terang, dan rapi (posisi horisontal/landscape tanpa wajah penumpang)? Simpan fotonya di{' '}
+                    <span className="font-semibold text-slate-800">Google Drive</span> lalu kirimkan tautannya ke{' '}
+                    <span className="font-semibold text-slate-800">@zhary.sc</span>—foto pengganti terpilih berhak mendapat apresiasi{' '}
+                    <span className="font-semibold text-slate-900">Rp5.000/foto</span>{' '}
+                    serta kredit permanen.
                   </p>
                 </div>
               </div>
@@ -284,9 +288,9 @@ export default function DetailKategori() {
                 href="https://www.instagram.com/zhary.sc/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-1.5 text-xs font-bold bg-slate-900 text-white px-4 py-2 rounded-lg hover:bg-slate-800 transition-colors shrink-0 whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 text-xs font-bold bg-slate-900 text-white px-4 py-2.5 rounded-lg hover:bg-slate-800 transition-colors shrink-0 whitespace-nowrap"
               >
-                Kirim Foto via IG <ExternalLink size={13} />
+                Kirim Link ke @zhary.sc <ExternalLink size={13} />
               </a>
             </div>
           ) : (
@@ -303,14 +307,18 @@ export default function DetailKategori() {
                 </div>
                 <div>
                   <h2 className="text-sm md:text-base font-bold text-slate-900">
-                    SeatKA Butuh Dokumentasi Berkualitas
+                    SeatKA Butuh Foto Sampul Interior
                   </h2>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    Kelas <span className="font-semibold text-slate-800">{kategori.nama}</span> belum memiliki foto sampul interior. Bantu kami dengan foto kabin yang terang, jernih, posisi horisontal (landscape), dan tidak memperlihatkan wajah penumpang lain. Kontributor terpilih akan mendapat kredit permanen <span className="font-semibold text-slate-800">Foto oleh @akunmu</span> di halaman ini.
+                    Kelas <span className="font-semibold text-slate-800">{kategori.nama}</span> belum memiliki foto sampul interior. Unggah foto kabin terbaikmu ke{' '}
+                    <span className="font-semibold text-slate-800">Google Drive</span> (terang, jernih, komposisi rapi, posisi horisontal/landscape, tanpa wajah penumpang lain) lalu kirimkan tautannya ke{' '}
+                    <span className="font-semibold text-slate-800">@zhary.sc</span>. Foto terpilih sesuai standar berhak mendapat apresiasi{' '}
+                    <span className="font-semibold text-slate-900">Rp5.000 per foto</span>{' '}
+                    plus kredit permanen <span className="font-semibold text-slate-800">Foto oleh @akunmu</span> di halaman ini.
                   </p>
                 </div>
               </div>
-              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+              <div className="flex items-center shrink-0">
                 <a
                   href="https://www.instagram.com/zhary.sc/"
                   target="_blank"
@@ -321,14 +329,8 @@ export default function DetailKategori() {
                       : 'bg-kai hover:bg-[#d97318]'
                   }`}
                 >
-                  Kirim ke @zhary.sc <ExternalLink size={13} />
+                  Kirim Link ke @zhary.sc <ExternalLink size={13} />
                 </a>
-                <Link
-                  to="/sensus"
-                  className="inline-flex items-center justify-center gap-1.5 text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 px-3.5 py-2.5 rounded-lg hover:border-slate-900 hover:text-slate-900 transition-colors whitespace-nowrap"
-                >
-                  Lewat Sensus
-                </Link>
               </div>
             </div>
           )}

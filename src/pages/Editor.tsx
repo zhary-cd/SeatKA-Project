@@ -31,8 +31,12 @@ import {
   SlidersHorizontal,
   ChevronDown,
   ChevronUp,
+  CheckCircle2,
+  Clock,
+  ArrowUpDown,
 } from 'lucide-react';
 import type {
+  CarCensusStatus,
   CarLayout,
   FacingStatus,
   SeatItem,
@@ -53,10 +57,16 @@ import {
 import type { KeretaData, StasiunData } from '../sheets';
 import { decodeTrainLayout, encodeTrainLayout } from '../utils/seatLayoutCodec';
 import { getAisleSplitIndex } from '../data';
+import {
+  formatShortIndoDate,
+  getTodayIsoDate,
+  resolveCarCensusStatus,
+} from '../utils/carStatus';
 
 type BrushAction =
   | { kind: 'window'; value: WindowStatus }
   | { kind: 'facing'; value: FacingStatus }
+  | { kind: 'censused'; value: boolean }
   | { kind: 'remove' }
   | { kind: 'restore' };
 
@@ -724,6 +734,13 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
         } else if (brush.kind === 'facing') {
           const base = nextItems[seatId] || { id: seatId, window: 'Full', facing: 'Depan' };
           nextItems[seatId] = { ...base, facing: brush.value };
+        } else if (brush.kind === 'censused') {
+          if (nextItems[seatId]) {
+            nextItems[seatId] = {
+              ...nextItems[seatId],
+              censused: brush.value ? true : undefined,
+            };
+          }
         }
         return { ...c, items: nextItems };
       })
@@ -824,6 +841,8 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
     const newCar: CarLayout = {
       id: newId,
       name: newName,
+      status: 'verified',
+      verifiedAt: getTodayIsoDate(),
       rows: defaultRows,
       cols: defaultCols,
       reverse: false,
@@ -844,12 +863,15 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
     const newName = getNextClassCarName(carClass, cars, trainset);
     const clonedItems: Record<string, SeatItem> = {};
     Object.entries(activeCar.items).forEach(([k, v]) => {
-      clonedItems[k] = { ...v };
+      const { censused: _stripCensused, ...rest } = v;
+      clonedItems[k] = { ...rest };
     });
     const clonedCar: CarLayout = {
       ...activeCar,
       id: newId,
       name: newName,
+      status: activeCar.unmapped ? undefined : 'estimated',
+      verifiedAt: undefined,
       nomorSeri: undefined,
       cols: [...activeCar.cols],
       items: clonedItems,
@@ -860,7 +882,11 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
     }
     setActiveCarId(newId);
     setSelectedSeatId(null);
-    showToast(`${activeCar.name} diduplikasi menjadi ${newName}.`);
+    showToast(
+      activeCar.unmapped
+        ? `${activeCar.name} diduplikasi menjadi ${newName}.`
+        : `${activeCar.name} diduplikasi menjadi ${newName} (Estimasi).`
+    );
   };
 
   const deleteActiveCar = () => {
@@ -887,6 +913,41 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
     if (!activeCar) return;
     setCars((prev) =>
       prev.map((c) => (c.id === activeCar.id ? { ...c, nomorSeri: newSeri } : c))
+    );
+  };
+
+  const setActiveCarStatus = (nextStatus: CarCensusStatus) => {
+    if (!activeCar || activeCar.unmapped) return;
+    const todayIso = getTodayIsoDate();
+    setCars((prev) =>
+      prev.map((c) =>
+        c.id === activeCar.id
+          ? {
+              ...c,
+              status: nextStatus,
+              verifiedAt: nextStatus === 'verified' ? todayIso : undefined,
+            }
+          : c
+      )
+    );
+    showToast(
+      nextStatus === 'verified'
+        ? `${activeCar.name} ditandai Terverifikasi (${formatShortIndoDate(todayIso)}).`
+        : `${activeCar.name} ditandai Estimasi / Prediksi.`
+    );
+  };
+
+  const toggleActiveCarReverse = () => {
+    if (!activeCar || activeCar.unmapped) return;
+    const nextReverse = !activeCar.reverse;
+    setCars((prev) =>
+      prev.map((c) =>
+        c.id === activeCar.id ? { ...c, reverse: nextReverse } : c
+      )
+    );
+    setIsReverse(nextReverse);
+    showToast(
+      `${activeCar.name}: urutan baris dibalik (${nextReverse ? `${activeCar.rows}–1` : `1–${activeCar.rows}`}).`
     );
   };
 
@@ -944,6 +1005,8 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
     const newCar: CarLayout = {
       id: newId,
       name: cleanName,
+      status: 'verified',
+      verifiedAt: getTodayIsoDate(),
       rows: tpl.rows,
       cols: [...tpl.cols],
       reverse: false,
@@ -982,6 +1045,8 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
       const newCar: CarLayout = {
         id: newId,
         name: newName,
+        status: 'verified',
+        verifiedAt: getTodayIsoDate(),
         rows: tpl.rows,
         cols: [...tpl.cols],
         reverse: false,
@@ -1006,6 +1071,11 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
           ? {
               ...c,
               unmapped: undefined,
+              status: c.unmapped ? 'verified' : c.status || 'verified',
+              verifiedAt:
+                c.unmapped || c.status !== 'estimated'
+                  ? getTodayIsoDate()
+                  : undefined,
               rows: tpl.rows,
               cols: [...tpl.cols],
               splitAt: undefined,
@@ -1614,6 +1684,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                         {cars.map((c) => {
                           const isEks = detectCarClass(c.name) === 'Eksekutif';
                           const isCurrent = activeCar.id === c.id;
+                          const cState = resolveCarCensusStatus(c);
                           return (
                             <button
                               key={c.id}
@@ -1637,6 +1708,19 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                               }`}
                             >
                               {c.unmapped && <HelpCircle size={11} className="shrink-0" />}
+                              {!c.unmapped && cState.state === 'estimated' && (
+                                <span className="text-[10px] opacity-80" title="Status Estimasi">
+                                  ~
+                                </span>
+                              )}
+                              {!c.unmapped && cState.state === 'expired' && (
+                                <span title="Outdated (>60 hari)" className="inline-flex shrink-0">
+                                  <Clock
+                                    size={11}
+                                    className={isCurrent ? 'text-amber-200' : 'text-amber-600'}
+                                  />
+                                </span>
+                              )}
                               <span>{c.name}</span>
                             </button>
                           );
@@ -1711,9 +1795,9 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                           type="button"
                           onClick={duplicateActiveCar}
                           className="text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1 rounded-md inline-flex items-center gap-1 whitespace-nowrap"
-                          title="Duplikat kereta ini"
+                          title="Duplikat kereta ini menjadi gerbong baru berstatus Estimasi"
                         >
-                          <Copy size={12} /> Duplikat
+                          <Copy size={12} /> Duplikat (Estimasi)
                         </button>
                         <button
                           type="button"
@@ -1726,6 +1810,78 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                         </button>
                       </div>
                     </div>
+
+                    {!activeCar.unmapped &&
+                      (() => {
+                        const activeState = resolveCarCensusStatus(activeCar);
+                        return (
+                          <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-2.5 py-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <div className="flex bg-slate-200/70 p-0.5 rounded-lg">
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveCarStatus('verified')}
+                                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
+                                    activeState.state === 'verified'
+                                      ? 'bg-emerald-600 text-white shadow-xs'
+                                      : activeState.state === 'expired'
+                                      ? 'bg-amber-500 text-white shadow-xs'
+                                      : 'text-slate-600 hover:text-slate-900'
+                                  }`}
+                                  title="Tandai terverifikasi & catat tanggal hari ini otomatis"
+                                >
+                                  <CheckCircle2 size={11} />
+                                  {activeState.state === 'expired'
+                                    ? 'Konfirmasi Ulang'
+                                    : 'Terverifikasi'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveCarStatus('estimated')}
+                                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
+                                    activeState.state === 'estimated'
+                                      ? 'bg-amber-500 text-white shadow-xs'
+                                      : 'text-slate-600 hover:text-slate-900'
+                                  }`}
+                                  title="Tandai masih prediksi/estimasi mengikuti pola gerbong lain"
+                                >
+                                  Estimasi
+                                </button>
+                              </div>
+
+                              <span className="text-[11px] text-slate-500 tabular-nums">
+                                {activeState.state === 'estimated'
+                                  ? 'Prediksi · belum sensus langsung'
+                                  : activeState.state === 'expired' && activeState.verifiedAt
+                                  ? `Outdated (${activeState.ageDays} hr sejak ${formatShortIndoDate(activeState.verifiedAt)})`
+                                  : activeState.verifiedAt
+                                  ? `Dicek ${formatShortIndoDate(activeState.verifiedAt)}${
+                                      activeState.ageDays !== null
+                                        ? ` (${activeState.ageDays} hr)`
+                                        : ''
+                                    }`
+                                  : 'Terverifikasi'}
+                              </span>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={toggleActiveCarReverse}
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-bold border inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                                activeCar.reverse
+                                  ? 'bg-slate-900 text-white border-slate-900'
+                                  : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
+                              }`}
+                              title="Balik urutan nomor baris (1–N ⇄ N–1) tanpa mereset editan jendela"
+                            >
+                              <ArrowUpDown size={11} />
+                              {activeCar.reverse
+                                ? `Urutan ${activeCar.rows}–1`
+                                : `Urutan 1–${activeCar.rows}`}
+                            </button>
+                          </div>
+                        );
+                      })()}
                   </div>
 
                   {/* TOOLBAR RINGKAS: TEMPLATE + KUAS + KUSTOM GRID */}
@@ -1889,6 +2045,8 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                                 { label: '↑ Depan', action: { kind: 'facing', value: 'Depan' } },
                                 { label: '↓ Belakang', action: { kind: 'facing', value: 'Belakang' } },
                                 { label: '? Arah Pasti', action: { kind: 'facing', value: 'Belum Pasti' } },
+                                { label: '✓ Tanda Sensus', action: { kind: 'censused', value: true } },
+                                { label: 'Hapus Tanda Sensus', action: { kind: 'censused', value: false } },
                                 { label: 'Hapus', action: { kind: 'remove' } },
                                 { label: 'Pulihkan', action: { kind: 'restore' } },
                               ] as { label: string; action: BrushAction }[]
@@ -2017,6 +2175,13 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                                           }`}
                                         >
                                           <span className="font-bold text-slate-800">{seat.id}</span>
+                                          {seat.censused && (
+                                            <span
+                                              className="w-2 h-2 rounded-full bg-emerald-500 ring-1 ring-white absolute top-1 left-1"
+                                              title="Kursi pernah diduduki pen-sensus yang disetujui"
+                                              aria-hidden="true"
+                                            />
+                                          )}
                                           {seat.facing === 'Depan' ? (
                                             <ArrowUp
                                               size={9}
@@ -2179,6 +2344,31 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                           );
                         })}
                       </div>
+                    </div>
+
+                    <div>
+                      <span className="block text-[11px] font-bold text-slate-500 mb-1.5">
+                        Penanda Sensus Lapangan
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateSeat(
+                            'censused',
+                            activeCar.items[selectedSeatId].censused ? undefined : true
+                          )
+                        }
+                        className={`w-full py-2 px-3 rounded-lg text-xs font-bold border transition-colors flex items-center justify-center gap-1.5 ${
+                          activeCar.items[selectedSeatId].censused
+                            ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
+                            : 'bg-emerald-50/60 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                        }`}
+                      >
+                        <CheckCircle2 size={14} />
+                        {activeCar.items[selectedSeatId].censused
+                          ? 'Pernah Disensus (Aktif)'
+                          : 'Tandai Pernah Disensus'}
+                      </button>
                     </div>
 
                     <button

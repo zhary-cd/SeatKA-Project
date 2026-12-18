@@ -45,6 +45,10 @@ import {
   SensusDetailModal,
   parsePhotoEvidenceList,
 } from '../components/SensusDetailModal';
+import {
+  formatShortIndoDate,
+  resolveCarCensusStatus,
+} from '../utils/carStatus';
 
 function getSeatSideLabel(seatId: string, displayCols: string[]): string {
   const col = seatId.replace(/[0-9]/g, '').toUpperCase();
@@ -302,6 +306,13 @@ export default function SeatMap() {
     ? isCarRevolving(activeCar.name, trainData.tipeRangkaian)
     : false;
   const isActiveCarEks = activeCar ? isEksekutifClass(activeCar.name) : false;
+  const activeCarCensusStatus = activeCar
+    ? resolveCarCensusStatus(activeCar)
+    : null;
+  const censusedSeatsCount =
+    activeCar && !activeCar.unmapped
+      ? Object.values(activeCar.items).filter((s) => s.censused).length
+      : 0;
 
   const getSeatStyle = (seat: SeatItem, isSelected: boolean) => {
     const borderColor = isSelected ? 'border-slate-900' : '';
@@ -338,7 +349,10 @@ export default function SeatMap() {
         ? trainData.cars.findIndex((c) => c.id === ts.carId)
         : -1;
       const mappedCar = mappedCarIdx !== -1 ? trainData.cars[mappedCarIdx] : null;
+      const mappedCarStatus = mappedCar ? resolveCarCensusStatus(mappedCar) : null;
       const isMappedPassenger = ts.type === 'Kursi' && Boolean(mappedCar) && !mappedCar?.unmapped;
+      const isEstimatedOrExpired =
+        mappedCarStatus?.state === 'estimated' || mappedCarStatus?.state === 'expired';
       const isUnmappedPassenger =
         ts.type === 'BelumTersedia' || !mappedCar || Boolean(mappedCar?.unmapped);
       const isActive = ts.type === 'Kursi' && Boolean(mappedCar) && ts.carId === activeCar?.id;
@@ -410,7 +424,16 @@ export default function SeatMap() {
                 setUnmappedNoticeCar(null);
               }
             }}
-            className={`w-16 h-9 rounded-md border-2 flex items-center justify-center transition-all cursor-pointer ${
+            title={
+              mappedCarStatus?.state === 'estimated'
+                ? `${ts.name} — Estimasi (belum disensus langsung)`
+                : mappedCarStatus?.state === 'expired'
+                ? `${ts.name} — Data > 60 hari (butuh konfirmasi ulang)`
+                : `${ts.name} — Terverifikasi sensus`
+            }
+            className={`relative w-16 h-9 rounded-md border-2 flex items-center justify-center transition-all cursor-pointer ${
+              isEstimatedOrExpired ? 'border-dashed' : ''
+            } ${
               isActive
                 ? isCarEks
                   ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-200'
@@ -420,6 +443,12 @@ export default function SeatMap() {
                 : 'border-orange-300 bg-white hover:border-kai'
             }`}
           >
+            {isEstimatedOrExpired && (
+              <span
+                className="w-2 h-2 rounded-full bg-amber-400 ring-1 ring-white absolute -top-1 -right-1"
+                aria-hidden="true"
+              />
+            )}
             <div className="flex gap-0.5">
               <div className="w-2 h-4 rounded-sm bg-slate-200"></div>
               <div
@@ -673,7 +702,11 @@ export default function SeatMap() {
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-xs bg-kai inline-block"></span>
-                  Tersedia
+                  Terverifikasi
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-amber-400 inline-block"></span>
+                  Estimasi / &gt;60 Hari
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-xs bg-slate-300 inline-block"></span>
@@ -773,6 +806,8 @@ export default function SeatMap() {
                     {activeCar.unmapped
                       ? 'Belum Ada Sensus'
                       : `${Object.keys(activeCar.items).length} Kursi`}
+                    {activeCarCensusStatus?.state === 'estimated' && ' · Estimasi'}
+                    {activeCarCensusStatus?.state === 'expired' && ' · Perlu Konfirmasi'}
                   </div>
                 </div>
                 <button
@@ -797,6 +832,7 @@ export default function SeatMap() {
                   {trainData.cars.map((car, idx) => {
                     const isCarEks = isEksekutifClass(car.name);
                     const isCurrent = idx === activeCarIndex;
+                    const carState = resolveCarCensusStatus(car);
                     return (
                       <button
                         key={car.id}
@@ -820,6 +856,17 @@ export default function SeatMap() {
                         }`}
                       >
                         {car.unmapped && <HelpCircle size={12} className="shrink-0" />}
+                        {!car.unmapped && carState.state === 'estimated' && (
+                          <span className="text-[11px] opacity-80" aria-hidden="true">
+                            ~
+                          </span>
+                        )}
+                        {!car.unmapped && carState.state === 'expired' && (
+                          <Clock
+                            size={11}
+                            className={isCurrent ? 'text-amber-200 shrink-0' : 'text-amber-600 shrink-0'}
+                          />
+                        )}
                         <span>{car.name}</span>
                       </button>
                     );
@@ -861,6 +908,79 @@ export default function SeatMap() {
                 </div>
               ) : (
                 <>
+                  {/* Banner Status Gerbong (Terverifikasi / Estimasi / Outdated >60 Hari) */}
+                  {activeCarCensusStatus?.state === 'estimated' && (
+                    <div className="px-4 py-3 bg-amber-50/85 border-b border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <AlertCircle size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-slate-900">
+                            Denah Estimasi — Arah Hadap {activeCar.name} Belum Disensus
+                          </p>
+                          <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                            Formasi kursi mengikuti patokan kelas sejenis agar tidak kosong. Posisi baris depan/belakang (1–{activeCar.rows} atau {activeCar.rows}–1) bisa berbeda di lapangan.
+                          </p>
+                        </div>
+                      </div>
+                      <Link
+                        to="/sensus"
+                        className="inline-flex items-center justify-center gap-1 bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                      >
+                        Duduk di {activeCar.name}? Bantu Sensus <ArrowRight size={12} />
+                      </Link>
+                    </div>
+                  )}
+
+                  {activeCarCensusStatus?.state === 'expired' && (
+                    <div className="px-4 py-3 bg-amber-50/85 border-b border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <Clock size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-slate-900">
+                            Data &gt; 60 Hari — Perlu Konfirmasi Ulang
+                          </p>
+                          <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed tabular-nums">
+                            Terakhir diverifikasi{' '}
+                            {formatShortIndoDate(activeCarCensusStatus.verifiedAt)} (
+                            {activeCarCensusStatus.ageDays} hari lalu). Status otomatis turun menjadi estimasi untuk antisipasi perubahan rangkaian.
+                          </p>
+                        </div>
+                      </div>
+                      <Link
+                        to="/sensus"
+                        className="inline-flex items-center justify-center gap-1 bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                      >
+                        Kirim Sensus Terbaru <ArrowRight size={12} />
+                      </Link>
+                    </div>
+                  )}
+
+                  {activeCarCensusStatus?.state === 'verified' &&
+                    (activeCarCensusStatus.verifiedAt || censusedSeatsCount > 0) && (
+                      <div className="px-4 py-2 bg-emerald-50/70 border-b border-emerald-100 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] text-emerald-900">
+                        <span className="inline-flex items-center gap-1 font-bold text-emerald-700">
+                          <CheckCircle2 size={13} className="shrink-0" />
+                          Terverifikasi Sensus
+                        </span>
+                        {activeCarCensusStatus.verifiedAt && (
+                          <>
+                            <span className="text-emerald-300" aria-hidden="true">·</span>
+                            <span className="text-slate-600 tabular-nums">
+                              Dicek {formatShortIndoDate(activeCarCensusStatus.verifiedAt)}
+                            </span>
+                          </>
+                        )}
+                        {censusedSeatsCount > 0 && (
+                          <>
+                            <span className="text-emerald-300" aria-hidden="true">·</span>
+                            <span className="text-slate-600 tabular-nums">
+                              {censusedSeatsCount} kursi bertanda hijau teruji langsung
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    )}
+
                   {/* Legenda Ringkas */}
                   <div className="px-3 py-2.5 border-b border-slate-100 bg-white flex flex-wrap justify-center gap-x-3 gap-y-1.5 text-[10px] sm:text-[11px] font-semibold text-slate-600">
                     <span className="inline-flex items-center gap-1">
@@ -878,6 +998,10 @@ export default function SeatMap() {
                     <span className="inline-flex items-center gap-1">
                       <span className="w-3 h-3 rounded-xs bg-amber-50/70 border-2 border-amber-400 border-dotted inline-block"></span>
                       Jendela Belum Pasti
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>
+                      Pernah Disensus
                     </span>
                     <span className="inline-flex items-center gap-0.5 text-slate-500">
                       <ArrowUp size={11} className="text-slate-700" /> Searah
@@ -1002,6 +1126,13 @@ export default function SeatMap() {
                               <span className="text-[10px] md:text-xs font-mono font-bold">
                                 {seat.id}
                               </span>
+                              {seat.censused && (
+                                <span
+                                  className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white absolute top-1 left-1"
+                                  title="Kursi pernah diduduki & dikonfirmasi pen-sensus"
+                                  aria-label="Pernah disensus"
+                                />
+                              )}
                               {renderFacingIcon(seat.facing)}
                               {seat.window === 'Belum Pasti' && (
                                 <span
@@ -1123,6 +1254,17 @@ export default function SeatMap() {
                           {getFacingBadgeInfo(selectedSeat.facing).label}
                         </span>
                       </div>
+                      {selectedSeat.censused && (
+                        <div className="py-2.5 flex items-center justify-between gap-3">
+                          <span className="text-xs text-slate-500 font-medium">
+                            Konfirmasi Lapangan
+                          </span>
+                          <span className="text-xs font-bold text-emerald-700 inline-flex items-center gap-1 text-right">
+                            <CheckCircle2 size={13} className="shrink-0" />
+                            Pernah Diduduki Pen-sensus
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -1284,9 +1426,17 @@ export default function SeatMap() {
                   {getSeatSideLabel(selectedSeat.id, displayCols)}
                 </span>
               </div>
-              <div className="text-[11px] text-slate-500 flex items-center gap-1 font-medium mt-0.5">
-                {getFacingBadgeInfo(selectedSeat.facing).icon}
-                <span>{getFacingBadgeInfo(selectedSeat.facing).label}</span>
+              <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-medium mt-0.5">
+                <span className="inline-flex items-center gap-1">
+                  {getFacingBadgeInfo(selectedSeat.facing).icon}
+                  <span>{getFacingBadgeInfo(selectedSeat.facing).label}</span>
+                </span>
+                {selectedSeat.censused && (
+                  <span className="inline-flex items-center gap-1 text-emerald-700 font-bold">
+                    <CheckCircle2 size={11} className="shrink-0" />
+                    Pernah Disensus
+                  </span>
+                )}
               </div>
             </div>
           </div>
