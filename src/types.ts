@@ -1,6 +1,6 @@
 export type WindowStatus = 'Full' | 'Partial' | 'Blank' | 'Belum Pasti';
 export type FacingStatus = 'Depan' | 'Belakang' | 'Belum Pasti';
-export type TrainsetType = 'Loko' | 'Pembangkit' | 'Kursi' | 'Makan' | 'Bagasi' | 'BelumTersedia';
+export type TrainsetType = 'Loko' | 'Pembangkit' | 'Kursi' | 'Makan' | 'MakanPembangkit' | 'Bagasi' | 'BelumTersedia';
 export type CarCensusStatus = 'verified' | 'estimated';
 
 export interface SeatItem {

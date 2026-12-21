@@ -1,6 +1,6 @@
 import type { CarLayout } from '../types';
 
-export const VERIFIED_MAX_AGE_DAYS = 60;
+export const VERIFIED_MAX_AGE_DAYS = 30;
 
 export type EffectiveCarCensusState = 'unmapped' | 'verified' | 'estimated' | 'expired';
 

@@ -24,7 +24,7 @@ const STEPS = [
   {
     num: '01',
     title: 'Kirim Laporan dari Perjalanan',
-    desc: 'Buka tab Kontribusi lalu isi Form Sensus saat atau setelah naik kereta. Catat nomor KA, kereta/gerbong, nomor kursi, kondisi jendela, arah hadap, serta sisi kolom A/D. Tambah foto dokumentasi agar verifikasi makin akurat.',
+    desc: 'Buka tab Kontribusi lalu isi Form Sensus saat atau setelah naik kereta. Catat nomor KA, gerbong, nomor kursi, kondisi jendela, arah hadap, serta sisi kolom A/D. Tambah foto dokumentasi agar verifikasi makin akurat.',
     icon: Send,
     accent: 'text-kai bg-orange-50 border-orange-200',
   },

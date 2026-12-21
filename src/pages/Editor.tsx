@@ -26,6 +26,8 @@ import {
   Eye,
   EyeOff,
   ArrowLeft,
+  ArrowRight,
+  ArrowLeftRight,
   Layers,
   Minus,
   SlidersHorizontal,
@@ -59,7 +61,7 @@ import { decodeTrainLayout, encodeTrainLayout } from '../utils/seatLayoutCodec';
 import { getAisleSplitIndex } from '../data';
 import {
   formatShortIndoDate,
-  getTodayIsoDate,
+  normalizeIsoDate,
   resolveCarCensusStatus,
 } from '../utils/carStatus';
 
@@ -78,17 +80,17 @@ interface CarTemplateSpec {
   label: string;
   cols: string[];
   rows: number;
-  facingMode: 'split-half' | 'alternating' | 'forward';
+  facingMode: 'split-half' | 'pso-serayu' | 'forward';
 }
 
 const CAR_TEMPLATES: CarTemplateSpec[] = [
   {
     id: 'ekonomi-pso',
     kelas: 'Ekonomi',
-    label: 'Ekonomi PSO (ABC–DE · 22 Baris)',
-    cols: ['A', 'B', 'C', 'D', 'E'],
-    rows: 22,
-    facingMode: 'alternating',
+    label: 'Ekonomi PSO (106 Kursi · 24 Baris)',
+    cols: ['E', 'D', 'C', 'B', 'A'],
+    rows: 24,
+    facingMode: 'pso-serayu',
   },
   {
     id: 'ekonomi-premium',
@@ -176,16 +178,27 @@ function getNextClassCarName(
   return `${kelas} ${n}`;
 }
 
-function buildTemplateSeats(tpl: CarTemplateSpec): Record<string, SeatItem> {
+function getPsoSerayuAllowedCols(rowNum: number): Set<string> {
+  if (rowNum === 1 || rowNum === 2) return new Set(['A', 'B']);
+  if (rowNum === 3 || rowNum === 22) return new Set(['A', 'B', 'D', 'E']);
+  if (rowNum === 23 || rowNum === 24) return new Set(['D', 'E']);
+  return new Set(['A', 'B', 'C', 'D', 'E']);
+}
+
+function buildTemplateSeats(tpl: CarTemplateSpec, reverse = false): Record<string, SeatItem> {
   const items: Record<string, SeatItem> = {};
-  for (let rowNum = 1; rowNum <= tpl.rows; rowNum += 1) {
+  for (let visualIdx = 0; visualIdx < tpl.rows; visualIdx += 1) {
+    const rowNum = reverse ? tpl.rows - visualIdx : visualIdx + 1;
     let facing: FacingStatus = 'Depan';
     if (tpl.facingMode === 'split-half') {
       facing = rowNum <= Math.ceil(tpl.rows / 2) ? 'Depan' : 'Belakang';
-    } else if (tpl.facingMode === 'alternating') {
-      facing = rowNum % 2 === 1 ? 'Belakang' : 'Depan';
+    } else if (tpl.facingMode === 'pso-serayu') {
+      facing = visualIdx % 2 === 0 ? 'Belakang' : 'Depan';
     }
+    const allowedCols =
+      tpl.facingMode === 'pso-serayu' ? getPsoSerayuAllowedCols(rowNum) : null;
     tpl.cols.forEach((col) => {
+      if (allowedCols && !allowedCols.has(col)) return;
       const id = `${rowNum}${col}`;
       items[id] = { id, window: 'Full', facing };
     });
@@ -842,11 +855,10 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
       id: newId,
       name: newName,
       status: 'verified',
-      verifiedAt: getTodayIsoDate(),
       rows: defaultRows,
       cols: defaultCols,
       reverse: false,
-      items: tpl ? buildTemplateSeats(tpl) : {},
+      items: tpl ? buildTemplateSeats(tpl, false) : {},
     };
     setCars((prev) => [...prev, newCar]);
     if (includeTrainset) {
@@ -899,6 +911,29 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
     showToast(`${activeCar.name} dihapus.`);
   };
 
+  const moveActiveCar = (direction: 'left' | 'right') => {
+    if (!activeCar || cars.length < 2) return;
+    const idx = cars.findIndex((c) => c.id === activeCar.id);
+    if (idx === -1) return;
+    const targetIdx = direction === 'left' ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= cars.length) return;
+    setCars((prev) => {
+      const next = [...prev];
+      [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+      return next;
+    });
+  };
+
+  const sortCarsNaturally = () => {
+    if (cars.length < 2) return;
+    setCars((prev) =>
+      [...prev].sort((a, b) =>
+        a.name.localeCompare(b.name, 'id', { numeric: true, sensitivity: 'base' })
+      )
+    );
+    showToast('Urutan tab gerbong dirapikan (1, 2, 3, ...).');
+  };
+
   const renameActiveCar = (newName: string) => {
     if (!activeCar) return;
     setCars((prev) =>
@@ -918,36 +953,74 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
 
   const setActiveCarStatus = (nextStatus: CarCensusStatus) => {
     if (!activeCar || activeCar.unmapped) return;
-    const todayIso = getTodayIsoDate();
     setCars((prev) =>
       prev.map((c) =>
         c.id === activeCar.id
           ? {
               ...c,
               status: nextStatus,
-              verifiedAt: nextStatus === 'verified' ? todayIso : undefined,
+              verifiedAt: nextStatus === 'verified' ? c.verifiedAt : undefined,
             }
           : c
       )
     );
     showToast(
       nextStatus === 'verified'
-        ? `${activeCar.name} ditandai Terverifikasi (${formatShortIndoDate(todayIso)}).`
+        ? `${activeCar.name} ditandai Terverifikasi.`
         : `${activeCar.name} ditandai Estimasi / Prediksi.`
+    );
+  };
+
+  const setActiveCarVerifiedAt = (nextDate: string) => {
+    if (!activeCar || activeCar.unmapped) return;
+    const cleanIso = normalizeIsoDate(nextDate) || undefined;
+    setCars((prev) =>
+      prev.map((c) =>
+        c.id === activeCar.id
+          ? {
+              ...c,
+              verifiedAt: cleanIso,
+            }
+          : c
+      )
     );
   };
 
   const toggleActiveCarReverse = () => {
     if (!activeCar || activeCar.unmapped) return;
     const nextReverse = !activeCar.reverse;
+    const nextCols = [...activeCar.cols].reverse();
     setCars((prev) =>
-      prev.map((c) =>
-        c.id === activeCar.id ? { ...c, reverse: nextReverse } : c
-      )
+      prev.map((c) => {
+        if (c.id !== activeCar.id) return c;
+        const flippedItems: Record<string, SeatItem> = {};
+        Object.entries(c.items).forEach(([k, seat]) => {
+          flippedItems[k] = {
+            ...seat,
+            facing:
+              seat.facing === 'Depan'
+                ? 'Belakang'
+                : seat.facing === 'Belakang'
+                ? 'Depan'
+                : 'Belum Pasti',
+          };
+        });
+        return {
+          ...c,
+          reverse: nextReverse,
+          cols: [...c.cols].reverse(),
+          splitAt:
+            typeof c.splitAt === 'number'
+              ? c.cols.length - c.splitAt
+              : undefined,
+          items: flippedItems,
+        };
+      })
     );
+    setColsInput(nextCols.join(''));
     setIsReverse(nextReverse);
     showToast(
-      `${activeCar.name}: urutan baris dibalik (${nextReverse ? `${activeCar.rows}–1` : `1–${activeCar.rows}`}).`
+      `${activeCar.name}: diputar 180° (${nextReverse ? `${activeCar.rows}–1` : `1–${activeCar.rows}`} · ${nextCols.join('')}).`
     );
   };
 
@@ -965,10 +1038,11 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
 
   const addNonPassenger = (type: TrainsetType, placeholderClass: CarClass = 'Eksekutif') => {
     let name = '';
-    if (type === 'Loko') name = 'Loko';
+    if (type === 'Loko') name = 'Lokomotif';
     if (type === 'Pembangkit') name = 'Pembangkit';
     if (type === 'Makan') name = 'Restorasi';
-    if (type === 'Bagasi') name = 'Bagasi';
+    if (type === 'MakanPembangkit') name = 'Restorasi & Pembangkit';
+    if (type === 'Bagasi') name = 'Kargo';
     if (type === 'BelumTersedia') {
       name = getNextClassCarName(placeholderClass, cars, trainset);
     }
@@ -1006,11 +1080,10 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
       id: newId,
       name: cleanName,
       status: 'verified',
-      verifiedAt: getTodayIsoDate(),
       rows: tpl.rows,
       cols: [...tpl.cols],
       reverse: false,
-      items: buildTemplateSeats(tpl),
+      items: buildTemplateSeats(tpl, false),
     };
 
     setCars((prev) => [...prev, newCar]);
@@ -1037,16 +1110,14 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
     const tpl = CAR_TEMPLATES.find((t) => t.id === templateId);
     if (!tpl) return;
 
-    const newItems = buildTemplateSeats(tpl);
-
     if (!activeCar || createNew) {
+      const newItems = buildTemplateSeats(tpl, false);
       const newId = getNextCarId(cars);
       const newName = getNextClassCarName(tpl.kelas, cars, trainset);
       const newCar: CarLayout = {
         id: newId,
         name: newName,
         status: 'verified',
-        verifiedAt: getTodayIsoDate(),
         rows: tpl.rows,
         cols: [...tpl.cols],
         reverse: false,
@@ -1065,6 +1136,16 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
       return;
     }
 
+    const preserveReverse =
+      tpl.facingMode === 'pso-serayu' && !activeCar.unmapped
+        ? Boolean(activeCar.reverse)
+        : false;
+    const targetCols =
+      tpl.facingMode === 'pso-serayu' && preserveReverse
+        ? [...tpl.cols].reverse()
+        : [...tpl.cols];
+    const newItems = buildTemplateSeats(tpl, preserveReverse);
+
     setCars((prev) =>
       prev.map((c) =>
         c.id === activeCar.id
@@ -1073,21 +1154,21 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
               unmapped: undefined,
               status: c.unmapped ? 'verified' : c.status || 'verified',
               verifiedAt:
-                c.unmapped || c.status !== 'estimated'
-                  ? getTodayIsoDate()
-                  : undefined,
+                c.unmapped || c.status === 'estimated'
+                  ? undefined
+                  : c.verifiedAt,
               rows: tpl.rows,
-              cols: [...tpl.cols],
+              cols: targetCols,
               splitAt: undefined,
-              reverse: false,
+              reverse: preserveReverse,
               items: newItems,
             }
           : c
       )
     );
-    setColsInput(tpl.cols.join(''));
+    setColsInput(targetCols.join(''));
     setRowsInput(tpl.rows);
-    setIsReverse(false);
+    setIsReverse(preserveReverse);
     setSelectedSeatId(null);
     showToast(`Template diterapkan ke ${activeCar.name}.`);
   };
@@ -1175,6 +1256,14 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
     if (type === 'Loko') return <Train size={12} />;
     if (type === 'Makan') return <Utensils size={12} className="text-emerald-600" />;
     if (type === 'Pembangkit') return <Zap size={12} className="text-amber-600" />;
+    if (type === 'MakanPembangkit') {
+      return (
+        <span className="inline-flex items-center gap-0.5 shrink-0">
+          <Utensils size={11} className="text-emerald-600" />
+          <Zap size={11} className="text-amber-600" />
+        </span>
+      );
+    }
     if (type === 'Bagasi') return <Package size={12} className="text-sky-600" />;
     if (type === 'BelumTersedia') return <HelpCircle size={12} className="text-amber-500" />;
     return <Box size={12} className="text-kai" />;
@@ -1466,7 +1555,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                       onClick={() => addNonPassenger('Loko')}
                       className="text-[11px] bg-slate-100 border border-slate-200 text-slate-700 hover:bg-slate-200 px-2 py-1 rounded font-medium inline-flex items-center gap-1"
                     >
-                      <Train size={11} /> Loko
+                      <Train size={11} /> Lokomotif
                     </button>
                     <button
                       type="button"
@@ -1484,10 +1573,20 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                     </button>
                     <button
                       type="button"
+                      onClick={() => addNonPassenger('MakanPembangkit')}
+                      className="text-[11px] bg-linear-to-r from-emerald-50 to-amber-50 border border-emerald-300 text-slate-800 hover:border-emerald-500 px-2 py-1 rounded font-medium inline-flex items-center gap-1"
+                      title="Kereta Makan & Pembangkit dalam 1 gerbong (KMP / KMP3)"
+                    >
+                      <Utensils size={10} className="text-emerald-600" />
+                      <Zap size={10} className="text-amber-600" />
+                      <span>Restorasi + Pembangkit</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => addNonPassenger('Bagasi')}
                       className="text-[11px] bg-sky-50 border border-sky-200 text-sky-800 hover:bg-sky-100 px-2 py-1 rounded font-medium inline-flex items-center gap-1"
                     >
-                      <Package size={11} /> Bagasi
+                      <Package size={11} /> Kargo
                     </button>
                     <button
                       type="button"
@@ -1564,7 +1663,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                                 type="button"
                                 onClick={() => convertPlaceholderToCar(i)}
                                 className="px-1.5 py-0.5 text-[10px] font-bold bg-slate-900 text-white hover:bg-slate-800 rounded mr-0.5"
-                                title="Ubah placeholder ini menjadi kereta berdenah kursi"
+                                title="Ubah placeholder ini menjadi gerbong berdenah kursi"
                               >
                                 Denah
                               </button>
@@ -1609,9 +1708,9 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
               {!activeCar ? (
                 <div className="min-h-96 flex flex-col items-center justify-center text-slate-500 text-center px-4 py-8">
                   <Box size={40} className="mb-3 text-slate-300" />
-                  <p className="font-bold text-slate-800 text-sm">Belum ada kereta penumpang</p>
+                  <p className="font-bold text-slate-800 text-sm">Belum ada gerbong penumpang</p>
                   <p className="text-xs text-slate-500 mt-1 mb-5 max-w-sm">
-                    Buat kereta pertama dari template sarana di bawah, atau klik Muat Denah Tersimpan di panel kiri.
+                    Buat gerbong pertama dari template sarana di bawah, atau klik Muat Denah Tersimpan di panel kiri.
                   </p>
 
                   <div className="w-full max-w-md flex flex-col sm:flex-row items-stretch sm:items-center gap-2 mb-4">
@@ -1640,7 +1739,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                       onClick={() => applyCarTemplate(selectedTemplateId, true)}
                       className="bg-kai text-white text-xs font-bold px-4 py-2 rounded-lg hover:bg-[#d97318] transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
                     >
-                      <Layers size={14} /> Buat Kereta
+                      <Layers size={14} /> Buat Gerbong
                     </button>
                   </div>
 
@@ -1714,7 +1813,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                                 </span>
                               )}
                               {!c.unmapped && cState.state === 'expired' && (
-                                <span title="Outdated (>60 hari)" className="inline-flex shrink-0">
+                                <span title="Outdated (>30 hari)" className="inline-flex shrink-0">
                                   <Clock
                                     size={11}
                                     className={isCurrent ? 'text-amber-200' : 'text-amber-600'}
@@ -1732,7 +1831,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                           type="button"
                           onClick={() => addCar('Ekonomi')}
                           className="px-2 py-1.5 text-[11px] font-bold rounded-lg bg-orange-50 text-kai border border-orange-200 hover:bg-orange-100 inline-flex items-center gap-0.5 whitespace-nowrap"
-                          title="Tambah kereta Ekonomi berdenah"
+                          title="Tambah gerbong Ekonomi berdenah"
                         >
                           <Plus size={12} /> Eko
                         </button>
@@ -1740,7 +1839,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                           type="button"
                           onClick={() => addCar('Eksekutif')}
                           className="px-2 py-1.5 text-[11px] font-bold rounded-lg bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 inline-flex items-center gap-0.5 whitespace-nowrap"
-                          title="Tambah kereta Eksekutif berdenah"
+                          title="Tambah gerbong Eksekutif berdenah"
                         >
                           <Plus size={12} /> Eks
                         </button>
@@ -1779,7 +1878,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                               ? 'border-blue-200 bg-blue-50/40 text-blue-700 focus:border-blue-600'
                               : 'border-orange-200 bg-orange-50/40 text-kai focus:border-kai'
                           }`}
-                          title="Nama kereta aktif"
+                          title="Nama gerbong aktif"
                         />
                         <input
                           type="text"
@@ -1787,15 +1886,51 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                           onChange={(e) => setActiveCarNomorSeri(e.target.value)}
                           placeholder="No. Seri (mis. K3 0 18 05)"
                           className="w-36 border border-slate-200 bg-slate-50 px-2.5 py-1 rounded-md text-xs font-mono text-slate-800 outline-none focus:border-kai"
-                          title="Nomor seri unit kereta ini (opsional)"
+                          title="Nomor seri unit gerbong ini (opsional)"
                         />
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {cars.length > 1 && (() => {
+                          const activeIdx = cars.findIndex((c) => c.id === activeCar.id);
+                          return (
+                            <div className="inline-flex items-center border border-slate-200 bg-slate-50 rounded-md overflow-hidden">
+                              <button
+                                type="button"
+                                onClick={() => moveActiveCar('left')}
+                                disabled={activeIdx <= 0}
+                                className="p-1.5 text-slate-600 hover:bg-slate-200 disabled:opacity-30 transition-colors"
+                                title="Geser posisi tab gerbong ini ke kiri"
+                                aria-label="Geser tab gerbong ke kiri"
+                              >
+                                <ArrowLeft size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => moveActiveCar('right')}
+                                disabled={activeIdx === -1 || activeIdx >= cars.length - 1}
+                                className="p-1.5 text-slate-600 hover:bg-slate-200 disabled:opacity-30 border-l border-slate-200 transition-colors"
+                                title="Geser posisi tab gerbong ini ke kanan"
+                                aria-label="Geser tab gerbong ke kanan"
+                              >
+                                <ArrowRight size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={sortCarsNaturally}
+                                className="px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 border-l border-slate-200 inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                                title="Urutkan otomatis semua tab gerbong berdasarkan nama & nomor"
+                              >
+                                <ArrowLeftRight size={11} />
+                                <span>Urutkan</span>
+                              </button>
+                            </div>
+                          );
+                        })()}
                         <button
                           type="button"
                           onClick={duplicateActiveCar}
                           className="text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1 rounded-md inline-flex items-center gap-1 whitespace-nowrap"
-                          title="Duplikat kereta ini menjadi gerbong baru berstatus Estimasi"
+                          title="Duplikat gerbong ini menjadi gerbong baru berstatus Estimasi"
                         >
                           <Copy size={12} /> Duplikat (Estimasi)
                         </button>
@@ -1803,8 +1938,8 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                           type="button"
                           onClick={deleteActiveCar}
                           className="text-xs font-semibold bg-red-50 hover:bg-red-100 text-red-600 p-1.5 rounded-md"
-                          title="Hapus kereta ini"
-                          aria-label="Hapus kereta ini"
+                          title="Hapus gerbong ini"
+                          aria-label="Hapus gerbong ini"
                         >
                           <Trash2 size={13} />
                         </button>
@@ -1828,11 +1963,11 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                                       ? 'bg-amber-500 text-white shadow-xs'
                                       : 'text-slate-600 hover:text-slate-900'
                                   }`}
-                                  title="Tandai terverifikasi & catat tanggal hari ini otomatis"
+                                  title="Tandai terverifikasi (atur tanggal cek secara manual di sebelahnya)"
                                 >
                                   <CheckCircle2 size={11} />
                                   {activeState.state === 'expired'
-                                    ? 'Konfirmasi Ulang'
+                                    ? 'Outdated'
                                     : 'Terverifikasi'}
                                 </button>
                                 <button
@@ -1849,19 +1984,50 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                                 </button>
                               </div>
 
-                              <span className="text-[11px] text-slate-500 tabular-nums">
-                                {activeState.state === 'estimated'
-                                  ? 'Prediksi · belum sensus langsung'
-                                  : activeState.state === 'expired' && activeState.verifiedAt
-                                  ? `Outdated (${activeState.ageDays} hr sejak ${formatShortIndoDate(activeState.verifiedAt)})`
-                                  : activeState.verifiedAt
-                                  ? `Dicek ${formatShortIndoDate(activeState.verifiedAt)}${
-                                      activeState.ageDays !== null
-                                        ? ` (${activeState.ageDays} hr)`
-                                        : ''
-                                    }`
-                                  : 'Terverifikasi'}
-                              </span>
+                              {activeState.state === 'estimated' ? (
+                                <span className="text-[11px] text-slate-500">
+                                  Prediksi · belum sensus langsung
+                                </span>
+                              ) : (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <input
+                                    type="date"
+                                    value={activeCar.verifiedAt || ''}
+                                    onChange={(e) => setActiveCarVerifiedAt(e.target.value)}
+                                    className="border border-slate-200 bg-white px-2 py-1 rounded-md text-[11px] font-semibold text-slate-700 outline-none focus:border-kai"
+                                    title="Input manual tanggal sensus / verifikasi gerbong ini"
+                                    aria-label="Tanggal verifikasi gerbong"
+                                  />
+                                  {activeCar.verifiedAt && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setActiveCarVerifiedAt('')}
+                                      className="p-1 text-slate-400 hover:text-red-500 rounded"
+                                      title="Kosongkan tanggal"
+                                      aria-label="Kosongkan tanggal verifikasi"
+                                    >
+                                      <X size={12} />
+                                    </button>
+                                  )}
+                                  <span
+                                    className={`text-[11px] tabular-nums ${
+                                      activeState.state === 'expired'
+                                        ? 'text-amber-700 font-semibold'
+                                        : 'text-slate-500'
+                                    }`}
+                                  >
+                                    {activeState.state === 'expired' && activeState.verifiedAt
+                                      ? `${formatShortIndoDate(activeState.verifiedAt)} (${activeState.ageDays} hr · >30 hr)`
+                                      : activeState.verifiedAt
+                                      ? `${formatShortIndoDate(activeState.verifiedAt)}${
+                                          activeState.ageDays !== null
+                                            ? ` (${activeState.ageDays} hr)`
+                                            : ''
+                                        }`
+                                      : 'Tanggal cek belum diisi'}
+                                  </span>
+                                </div>
+                              )}
                             </div>
 
                             <button
@@ -1872,7 +2038,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                                   ? 'bg-slate-900 text-white border-slate-900'
                                   : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
                               }`}
-                              title="Balik urutan nomor baris (1–N ⇄ N–1) tanpa mereset editan jendela"
+                              title="Putar gerbong 180° (balik urutan baris 1–N ⇄ N–1, balik kolom, dan balik arah hadap tanpa menghapus editan jendela)"
                             >
                               <ArrowUpDown size={11} />
                               {activeCar.reverse
@@ -1918,7 +2084,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                         type="button"
                         onClick={() => applyCarTemplate(selectedTemplateId, true)}
                         className="bg-orange-50 text-kai border border-orange-200 px-2.5 py-1.5 rounded-lg text-xs font-bold hover:bg-orange-100 transition-colors inline-flex items-center gap-1 whitespace-nowrap"
-                        title="Buat kereta baru dari template yang dipilih"
+                        title="Buat gerbong baru dari template yang dipilih"
                       >
                         <Plus size={12} /> Baru
                       </button>
@@ -2081,7 +2247,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
                         {activeCar.name} · Belum Ada Sensus
                       </h3>
                       <p className="text-xs text-slate-600 max-w-sm leading-relaxed mb-4">
-                        Kereta ini akan tampil di halaman SeatMap sebagai kelas yang belum disensus (tanpa perlu mengaktifkan Susunan Rangkaian). Pilih template lalu klik <strong>Terapkan</strong> jika siap mengisi denah kursinya.
+                        Gerbong ini akan tampil di halaman SeatMap sebagai kelas yang belum disensus (tanpa perlu mengaktifkan Susunan Rangkaian). Pilih template lalu klik <strong>Terapkan</strong> jika siap mengisi denah kursinya.
                       </p>
                       <button
                         type="button"
@@ -2250,11 +2416,11 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
 
                 {!activeCar ? (
                   <p className="text-center text-slate-400 text-xs py-5 px-2 border border-dashed border-slate-200 rounded-xl">
-                    Pilih atau buat kereta terlebih dahulu.
+                    Pilih atau buat gerbong terlebih dahulu.
                   </p>
                 ) : activeCar.unmapped ? (
                   <p className="text-center text-amber-700 bg-amber-50/60 text-xs py-5 px-3 border border-dashed border-amber-300 rounded-xl">
-                    Kereta ini ditandai Belum Ada Sensus.
+                    Gerbong ini ditandai Belum Ada Sensus.
                   </p>
                 ) : !selectedSeatId ? (
                   <p className="text-center text-slate-400 text-xs py-5 px-2 border border-dashed border-slate-200 rounded-xl">
@@ -2463,7 +2629,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
 
                   <div>
                     <span className="block text-[11px] font-bold text-slate-500 mb-1.5">
-                      Seluruh Kereta (Arah Hadap)
+                      Seluruh Gerbong (Arah Hadap)
                     </span>
                     <div className="grid grid-cols-3 gap-1.5">
                       <button
@@ -2492,7 +2658,7 @@ function EditorWorkspace({ canLock, isDevWithoutPin, onLock }: EditorWorkspacePr
 
                   <div>
                     <span className="block text-[11px] font-bold text-slate-500 mb-1.5">
-                      Seluruh Kereta (Jendela)
+                      Seluruh Gerbong (Jendela)
                     </span>
                     <div className="grid grid-cols-4 gap-1">
                       <button

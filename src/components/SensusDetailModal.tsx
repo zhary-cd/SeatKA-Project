@@ -203,9 +203,9 @@ export function SensusDetailModal({
               </span>
             </div>
             <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
-              <span className="text-xs text-slate-500">Kereta</span>
+              <span className="text-xs text-slate-500">Gerbong</span>
               <span className="font-bold text-slate-900">
-                {formatCarLabel(report.Gerbong).replace(/^kereta\s+/i, '')}
+                {formatCarLabel(report.Gerbong).replace(/^(?:kereta|gerbong)\s+/i, '')}
               </span>
             </div>
             {report.Nomor_Seri?.trim() && report.Nomor_Seri.trim() !== '-' && (
@@ -232,6 +232,14 @@ export function SensusDetailModal({
               <span className="text-xs text-slate-500">Sisi</span>
               <span className="text-sm font-bold text-slate-800">{report.Sisi_AD || '-'}</span>
             </div>
+            {report.Posisi_Baris_1?.trim() && report.Posisi_Baris_1.trim() !== '-' && (
+              <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
+                <span className="text-xs text-slate-500">Urutan</span>
+                <span className="text-sm font-bold text-slate-800">
+                  {report.Posisi_Baris_1.trim()}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Deskripsi Trainset */}

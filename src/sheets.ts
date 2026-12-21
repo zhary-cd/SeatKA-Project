@@ -51,6 +51,7 @@ export interface SensusData {
   Keadaan_Jendela: string;
   Arah_Hadap: string;
   Sisi_AD: string;
+  Posisi_Baris_1?: string;
   Catatan: string;
   Dokumentasi: string;
   Username_Instagram: string;
@@ -364,7 +365,7 @@ export const normalizeSensusStatus = (
 export const formatCarLabel = (raw?: string): string => {
   const val = String(raw || '').trim();
   if (!val) return '-';
-  if (/^\d+$/.test(val)) return `Kereta ${val}`;
+  if (/^\d+$/.test(val)) return `Gerbong ${val}`;
   return val;
 };
 
@@ -633,6 +634,19 @@ export const fetchSensusData = async (forceRefresh = false): Promise<SensusData[
             'Posisi Kolom A dan D',
             'Sisi_AD',
           ]);
+          const posisiBaris1 = pick(
+            row,
+            [
+              'Posisi Baris 1 (menurut arah laju kereta)',
+              'Posisi Baris 1',
+              'Posisi_Baris_1',
+              'Urutan Baris',
+            ],
+            (h) =>
+              h.includes('posisi baris') ||
+              h.includes('baris 1') ||
+              h.includes('urutan baris')
+          );
           const catatan = pick(row, ['Catatan']);
           const dokumentasi = pick(row, ['Dokumentasi Foto', 'Dokumentasi']);
           const statusReview = normalizeSensusStatus(
@@ -664,6 +678,7 @@ export const fetchSensusData = async (forceRefresh = false): Promise<SensusData[
             Keadaan_Jendela: keadaanJendela,
             Arah_Hadap: arahHadap,
             Sisi_AD: sisiAD,
+            Posisi_Baris_1: posisiBaris1,
             Catatan: catatan,
             Dokumentasi: dokumentasi,
             Username_Instagram: usernamePelapor,
