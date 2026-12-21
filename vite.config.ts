@@ -104,8 +104,9 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          // Dev SW relies on Vite HMR (import.meta.hot.send); disable when HMR is off.
-          enabled: process.env.DISABLE_HMR !== 'true',
+          // Dev SW calls import.meta.hot.send() before Vite 8 HMR connects, throwing SendBeforeConnectError.
+          // Production builds (npm run build) still generate the full service worker and manifest.
+          enabled: false,
           type: 'module',
         },
       }),

@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /studio-seatka
+
+Sitemap: https://seatka.pages.dev/sitemap.xml
