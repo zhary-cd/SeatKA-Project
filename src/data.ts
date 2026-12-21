@@ -22,6 +22,8 @@ export const kategoriKursi: KategoriRangkaian[] = [
     nama: 'Ekonomi PSO (Subsidi)',
     kodeKelas: 'K3 PSO (Subsidi Pemerintah)',
     formasiKursi: '3-2 (106 Kursi)',
+    img: '/images/ekonomi-pso.webp',
+    photoCredit: '@zhary.sc',
     alwaysForward: false,
     arahKursi: 'Saling berhadapan permanen antar baris (50% hadap depan, 50% hadap belakang)',
     karakteristikJendela:
