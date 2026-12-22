@@ -2,6 +2,8 @@
 <html lang="id">
   <head>
     <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/pwa-512x512.png" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -38,18 +40,28 @@
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "WebApplication",
-        "name": "SeatKA",
-        "url": "https://seatka.pages.dev/",
-        "applicationCategory": "TravelApplication",
-        "operatingSystem": "All",
-        "inLanguage": "id",
-        "description": "Cek arah hadap kursi dan posisi jendela kereta api Indonesia berdasarkan prediksi dan validasi sensus komunitas.",
-        "offers": {
-          "@type": "Offer",
-          "price": "0",
-          "priceCurrency": "IDR"
-        }
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "name": "SeatKA",
+            "alternateName": "SeatKA Indonesia",
+            "url": "https://seatka.pages.dev/"
+          },
+          {
+            "@type": "WebApplication",
+            "name": "SeatKA",
+            "url": "https://seatka.pages.dev/",
+            "applicationCategory": "TravelApplication",
+            "operatingSystem": "All",
+            "inLanguage": "id",
+            "description": "Cek arah hadap kursi dan posisi jendela kereta api Indonesia berdasarkan prediksi dan validasi sensus komunitas.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "IDR"
+            }
+          }
+        ]
       }
     </script>
   </head>
