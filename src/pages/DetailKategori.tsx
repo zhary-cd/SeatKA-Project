@@ -259,41 +259,9 @@ export default function DetailKategori() {
           </div>
         </div>
 
-        {/* DOKUMENTASI INTERIOR & KREDIT FOTO */}
-        <div className="bg-white border border-slate-200 rounded-xl p-5 md:p-6 shadow-sm">
-          {kategori.img ? (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-700 shrink-0">
-                  <Camera size={18} />
-                </div>
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">
-                    Dokumentasi Interior
-                  </h2>
-                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                    Foto sampul kelas ini didokumentasikan oleh{' '}
-                    <span className="font-bold text-slate-900">
-                      {kategori.photoCredit || 'Kontributor SeatKA'}
-                    </span>
-                    . Punya foto interior yang lebih tajam, terang, dan rapi (posisi horisontal/landscape tanpa wajah penumpang)? Simpan fotonya di{' '}
-                    <span className="font-semibold text-slate-800">Google Drive</span> lalu kirimkan tautannya ke{' '}
-                    <span className="font-semibold text-slate-800">@zhary.sc</span>—foto pengganti terpilih berhak mendapat apresiasi{' '}
-                    <span className="font-semibold text-slate-900">Rp5.000/foto</span>{' '}
-                    serta kredit permanen.
-                  </p>
-                </div>
-              </div>
-              <a
-                href="https://www.instagram.com/zhary.sc/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-1.5 text-xs font-bold bg-slate-900 text-white px-4 py-2.5 rounded-lg hover:bg-slate-800 transition-colors shrink-0 whitespace-nowrap"
-              >
-                Kirim Link ke @zhary.sc <ExternalLink size={13} />
-              </a>
-            </div>
-          ) : (
+        {/* AJAKAN FOTO SAMPUL (Hanya tampil jika kelas belum punya foto) */}
+        {!kategori.img && (
+          <div className="bg-white border border-slate-200 rounded-xl p-5 md:p-6 shadow-sm">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="flex items-start gap-3.5">
                 <div
@@ -333,8 +301,8 @@ export default function DetailKategori() {
                 </a>
               </div>
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* DAFTAR KERETA YANG MENGGUNAKAN RANGKAIAN INI */}
         <div className="bg-white border border-slate-200 rounded-xl p-4 md:p-7 shadow-sm">
