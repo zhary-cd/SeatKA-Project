@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import {
   Database, CheckCircle2, ExternalLink, Loader2, Train, MessageSquare,
   LayoutGrid, AtSign, ArrowUp, Trophy, FileSpreadsheet, BellRing, CalendarDays,
-  ChevronRight, Send, ShieldCheck, ArrowUpRight, BarChart3, PanelTop, MessageSquarePlus, HelpCircle
+  ChevronRight, Send, ShieldCheck, ArrowUpRight, BarChart3, PanelTop, MessageSquarePlus, HelpCircle,
+  Clock, XCircle
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
@@ -48,6 +49,7 @@ export default function Sensus() {
   const [showScrollButton, setShowScrollButton] = useState(false);
   const [selectedReport, setSelectedReport] = useState<SensusData | null>(null);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
+  const [forumStatusFilter, setForumStatusFilter] = useState<'all' | 'Menunggu' | 'Disetujui' | 'Ditolak'>('all');
 
   useEffect(() => {
     const handleScroll = () => {
@@ -106,9 +108,21 @@ export default function Sensus() {
   const visibleForumData = data.filter((d) => !isBanned(d.Status_Review));
   const activeStatsData = visibleForumData.filter((d) => !isRejected(d.Status_Review));
   const totalLaporan = visibleForumData.length;
-  const totalApproved = visibleForumData.filter(
-    (d) => String(d.Status_Review || '').trim().toLowerCase() === 'disetujui'
-  ).length;
+  const forumStatusCounts = visibleForumData.reduce(
+    (acc, d) => {
+      const key = getSensusStatusUI(d.Status_Review).text as 'Menunggu' | 'Disetujui' | 'Ditolak';
+      acc[key] += 1;
+      return acc;
+    },
+    { Menunggu: 0, Disetujui: 0, Ditolak: 0 }
+  );
+  const totalApproved = forumStatusCounts.Disetujui;
+  const filteredForumData =
+    forumStatusFilter === 'all'
+      ? visibleForumData
+      : visibleForumData.filter(
+          (d) => getSensusStatusUI(d.Status_Review).text === forumStatusFilter
+        );
 
   const userCounts: Record<string, number> = {};
   activeStatsData.forEach(item => {
@@ -201,7 +215,7 @@ export default function Sensus() {
       <div className="max-w-5xl mx-auto px-4 md:px-6 -mt-8 relative z-20 pb-24">
         
         {/* TABS NAVIGATION */}
-        <div className="flex justify-center mb-7">
+        <div className={`flex justify-center ${activeTab === 'forum' ? 'mb-2.5' : 'mb-7'}`}>
           <div className="grid grid-cols-4 gap-1 w-full md:w-auto md:inline-flex bg-white border border-slate-200 rounded-2xl md:rounded-full p-1 md:p-1.5 shadow-sm">
             <button onClick={() => setActiveTab('forum')} className={`px-1.5 py-2 md:px-5 md:py-2.5 text-[11px] md:text-sm font-bold rounded-xl md:rounded-full transition-all flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 leading-tight ${activeTab === 'forum' ? 'bg-slate-900 text-white shadow-md' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}>
               <MessageSquare size={16} /> <span>Forum</span>
@@ -232,7 +246,79 @@ export default function Sensus() {
                 <p className="text-slate-500 font-medium">Belum ada laporan sensus yang ditampilkan.</p>
               </div>
             ) : (
-              visibleForumData.map((item, index) => {
+              <>
+                <div className="flex justify-center pb-2">
+                  <div
+                    className="inline-flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl p-1 shadow-xs"
+                    role="group"
+                    aria-label="Ringkasan dan filter status laporan"
+                  >
+                    {(
+                      [
+                        {
+                          key: 'Menunggu',
+                          count: forumStatusCounts.Menunggu,
+                          Icon: Clock,
+                          idleClass: 'text-slate-600 hover:bg-amber-50/70',
+                          iconClass: 'text-amber-600',
+                          activeClass: 'bg-amber-100 text-amber-800 border-amber-300 shadow-xs',
+                        },
+                        {
+                          key: 'Disetujui',
+                          count: forumStatusCounts.Disetujui,
+                          Icon: CheckCircle2,
+                          idleClass: 'text-slate-600 hover:bg-emerald-50/70',
+                          iconClass: 'text-emerald-600',
+                          activeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300 shadow-xs',
+                        },
+                        {
+                          key: 'Ditolak',
+                          count: forumStatusCounts.Ditolak,
+                          Icon: XCircle,
+                          idleClass: 'text-slate-600 hover:bg-red-50/70',
+                          iconClass: 'text-red-600',
+                          activeClass: 'bg-red-100 text-red-800 border-red-300 shadow-xs',
+                        },
+                      ] as const
+                    ).map(({ key, count, Icon, idleClass, iconClass, activeClass }) => {
+                      const isActive = forumStatusFilter === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() =>
+                            setForumStatusFilter((prev) => (prev === key ? 'all' : key))
+                          }
+                          aria-pressed={isActive}
+                          aria-label={`${key}: ${count} laporan`}
+                          title={`${key} (${count})`}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold tabular-nums border transition-all cursor-pointer ${
+                            isActive ? activeClass : `border-transparent ${idleClass}`
+                          }`}
+                        >
+                          <Icon size={14} className={isActive ? '' : iconClass} />
+                          <span>{count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {filteredForumData.length === 0 ? (
+                  <div className="text-center py-12 bg-white border border-slate-200 rounded-2xl">
+                    <p className="text-slate-500 text-sm font-medium">
+                      Belum ada laporan berstatus {forumStatusFilter}.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setForumStatusFilter('all')}
+                      className="mt-2.5 text-xs font-bold text-kai hover:underline cursor-pointer"
+                    >
+                      Tampilkan semua laporan
+                    </button>
+                  </div>
+                ) : (
+                  filteredForumData.map((item, index) => {
                 const ui = getSensusStatusUI(item.Status_Review);
                 const cleanUsername = (item.Username_Instagram || '').replace(/^@+/, '');
                 const travelDate = item.Tanggal_Perjalanan?.trim();
@@ -308,7 +394,9 @@ export default function Sensus() {
                     </div>
                   </button>
                 );
-              })
+                  })
+                )}
+              </>
             )}
           </div>
         )}
